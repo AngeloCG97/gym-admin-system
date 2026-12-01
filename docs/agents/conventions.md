@@ -31,7 +31,9 @@ frontend/src/
   components/layout/      AppShell, AuthGuard (+ useSession), navigation.ts (menu per role), PageHeader, Logo, ComingSoon
   components/pwa/         PwaUpdater (registers sw.js, "Hay una versión nueva"), OfflineBanner
   lib/                    config, session (JWT + role in localStorage), auth (login), graphql (gqlRequest),
-                          wake (cold start), connectivity, dates
+                          wake (cold start), connectivity, dates,
+                          hours (12 h a. m./p. m., weekdays), whatsapp (wa.me/506…, CR phone parsing)
+  graphql/                GraphQL documents + types shared by several pages (opening-hours, gym-settings)
   theme/                  brand.ts (the only hex values), theme.ts (MUI theme, dark only), ThemeRegistry
 frontend/pwa/             manifest.mjs, sw-policy.mjs (+ test), sw.template.js
 frontend/scripts/         build-pwa.mjs (postbuild: out/sw.js + manifest), generate-icons.mjs (`npm run icons`)
@@ -223,6 +225,30 @@ mutation in one transaction, so the function is all-or-nothing and needs no back
    Inside one `withRollback`, a failing statement aborts the transaction: put each expected error in its own test.
 4. Run: `scripts/test-integration.sh db/<view>.test.ts` locally (starts the stack, applies migrations);
    CI runs the whole suite with `npm test`. After adding a migration to a running stack, `docker compose restart hasura`.
+
+## Schedule: Horario de atención, Horario especial, Gimnasio (T08)
+
+- Tables: `opening_hours` (`weekday` ISO 1 = lunes … 7 = domingo, `opens_at`/`closes_at` `time`, several rows per
+  day, none = closed), `special_day` (`date` unique, `name`, `is_closed`) + `special_day_range` (owned, cascade),
+  `gym_settings` (single row `id = true` seeded by its migration; `whatsapp_phone` 8 digits or null, `address`).
+  `closes_at` may be `24:00` (midnight); ranges never cross midnight. Overlaps on the same day are rejected by a
+  trigger with a Spanish `data-exception`; touching ranges (12:00–14:00 after 5:00–12:00) are fine.
+- "Closed ⇔ no ranges" on `special_day` is a **deferred constraint trigger** (checked at COMMIT), so write it in
+  one GraphQL request: nested insert `ranges: { data: [...] }`, or `update_special_day_by_pk` +
+  `delete_special_day_range` + `insert_special_day_range` in one mutation. A failure there comes back as
+  `postgres-error` (message not exposed), so validate in the UI first. SQL tests fire it with
+  `SET CONSTRAINTS ALL IMMEDIATE` (then `DEFERRED` again).
+- **Horario de una fecha**: never recompute it in the frontend; use `opening_hours_on(day date)` or
+  `opening_hours_between(from_day date, to_day date)` (≤ 367 dates). Both `administrator` and `customer`.
+  One row per range of an open date; exactly one row with null times and `is_closed = true` for a closed date;
+  `special_day_id`/`special_day_name` on every row of a date with a Horario especial (the motive to show). In SQL
+  (e.g. `class_occurrences`): open at a time ⇔ `EXISTS (SELECT 1 FROM opening_hours_on(d) WHERE opens_at <= t1 AND
+  closes_at >= t2)`. Frontend: `src/graphql/opening-hours.ts` (`OPENING_HOURS_ON`, `OPENING_HOURS_BETWEEN`,
+  `groupSlotsByDay`). Show times with `formatTime`/`formatTimeRange` (`src/lib/hours.ts`), never inline.
+- A tracked function that returns a custom row shape uses an always-empty view as its type
+  (`opening_hours_slot`: `SELECT NULL::date AS day, … WHERE false`), with select permissions for the roles that call it.
+- Gimnasio: `GYM_SETTINGS_QUERY` (`src/graphql/gym-settings.ts`); WhatsApp links with `whatsappUrl(phone, text?)`
+  (`src/lib/whatsapp.ts`); hide the link when `whatsapp_phone` is null.
 
 ## Backend (Hapi)
 
