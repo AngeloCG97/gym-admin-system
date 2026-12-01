@@ -8,3 +8,8 @@
   permissions:
     - role: administrator
     - role: customer
+- function: { name: class_occurrences, schema: public }
+  configuration: { exposed_as: query }
+  permissions:
+    - role: administrator
+    - role: customer

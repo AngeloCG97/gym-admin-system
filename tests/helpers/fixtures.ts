@@ -82,3 +82,48 @@ export async function insertSpecialDay(
   }
   return day!.id;
 }
+
+/** Inserts a Clase (`gym_class`). */
+export async function insertGymClass(
+  db: pg.PoolClient,
+  {
+    name = 'Cardio dance',
+    instructor = null,
+    description = null,
+  }: { name?: string; instructor?: string | null; description?: string | null } = {},
+) {
+  const { rows: [row] } = await db.query<{ id: string }>(
+    `INSERT INTO gym_class (name, instructor, description) VALUES ($1, $2, $3) RETURNING id`,
+    [name, instructor, description],
+  );
+  return row!.id;
+}
+
+/** Inserts a Horario de clase (`class_schedule`; `weekday`: ISO 1 = lunes … 7 = domingo; times as `HH:MM`). */
+export async function insertClassSchedule(
+  db: pg.PoolClient,
+  {
+    classId,
+    weekday = 1,
+    startsAt = '18:00',
+    endsAt = '19:00',
+  }: { classId: string; weekday?: number; startsAt?: string; endsAt?: string },
+) {
+  const { rows: [row] } = await db.query<{ id: string }>(
+    `INSERT INTO class_schedule (class_id, weekday, starts_at, ends_at) VALUES ($1, $2, $3, $4) RETURNING id`,
+    [classId, weekday, startsAt, endsAt],
+  );
+  return row!.id;
+}
+
+/** Cancels one date of a Horario de clase by hand (`class_cancellation`); the date must fall on its weekday. */
+export async function insertClassCancellation(
+  db: pg.PoolClient,
+  { classScheduleId, date, reason = null }: { classScheduleId: string; date: string; reason?: string | null },
+) {
+  const { rows: [row] } = await db.query<{ id: string }>(
+    `INSERT INTO class_cancellation (class_schedule_id, date, reason) VALUES ($1, $2, $3) RETURNING id`,
+    [classScheduleId, date, reason],
+  );
+  return row!.id;
+}

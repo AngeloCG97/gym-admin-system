@@ -1,0 +1,11 @@
+# Always-empty view: return type of the function class_occurrences.
+table: { name: class_occurrence, schema: public }
+select_permissions:
+  - role: administrator
+    permission:
+      columns: [day, weekday, class_id, class_schedule_id, name, instructor, starts_at, ends_at, status, cancellation, reason, outside_opening_hours]
+      filter: {}
+  - role: customer
+    permission:
+      columns: [day, weekday, class_id, class_schedule_id, name, instructor, starts_at, ends_at, status, cancellation, reason, outside_opening_hours]
+      filter: {}
