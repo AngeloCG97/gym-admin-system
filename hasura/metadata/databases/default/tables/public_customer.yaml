@@ -1,7 +1,7 @@
 # Cliente. Created only through Hapi (POST /customers generates the Contraseña temporal), so
 # `administrator` has no insert permission. `password_hash` is never listed for any role;
 # `must_change_password` is only changed by Hapi (POST /customers/{id}/reset-access; T03's change-password).
-# T03 adds the `customer` role (its own row, without `notes`); T05 adds `usual_plan_id`.
+# `customer` (T03) reads only its own row, without `notes`; T05 adds `usual_plan_id`.
 table:
   name: customer
   schema: public
@@ -21,6 +21,22 @@ select_permissions:
         - created_at
       filter: {}
       allow_aggregations: true
+  # A Cliente sees only their own row, without `notes` (only the Administrador sees them) nor `password_hash`.
+  - role: customer
+    permission:
+      columns:
+        - id
+        - name
+        - phone
+        - must_change_password
+        - national_id
+        - birth_date
+        - emergency_contact_name
+        - emergency_contact_phone
+        - created_at
+      filter:
+        id:
+          _eq: X-Hasura-User-Id
 update_permissions:
   - role: administrator
     permission:

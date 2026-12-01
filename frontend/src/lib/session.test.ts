@@ -31,6 +31,10 @@ describe('isSessionValid', () => {
     expect(isSessionValid(null, now)).toBe(false);
   });
 
+  it('accepts a Cliente session (role customer)', () => {
+    expect(isSessionValid({ ...at('2026-01-01T01:00:00Z'), role: 'customer', mustChangePassword: true }, now)).toBe(true);
+  });
+
   it('rejects a session without a known role (e.g. saved by an older version)', () => {
     const { token, expiresAt } = at('2026-01-01T01:00:00Z');
     expect(isSessionValid({ token, expiresAt } as never, now)).toBe(false);

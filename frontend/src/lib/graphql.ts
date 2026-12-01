@@ -26,7 +26,7 @@ export class GraphQLRequestError extends Error {
 const AUTH_ERROR_CODES = new Set(['invalid-jwt', 'invalid-headers', 'access-denied']);
 
 /**
- * Sends a GraphQL operation to Hasura as the logged-in user (role `administrator`; `customer` from T03 on).
+ * Sends a GraphQL operation to Hasura as the logged-in user (role `administrator` or `customer`).
  * Use it as the `queryFn`/`mutationFn` of TanStack Query:
  *
  *   const { data } = useQuery({ queryKey: ['trips'], queryFn: () => gqlRequest<TripsData>(TRIPS) });

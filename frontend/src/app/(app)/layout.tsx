@@ -5,7 +5,10 @@ import type { Role } from '@/lib/session';
 
 const ROLES: readonly Role[] = ['administrator'];
 
-/** Every page under src/app/(app)/ is the Administrador's: requires an `administrator` session and gets the menu layout. */
+/**
+ * Every page under src/app/(app)/ is the Administrador's: requires an `administrator` session and gets the menu
+ * layout. A Cliente session is sent to `/cliente/` (src/app/cliente/layout.tsx).
+ */
 export default function AdminLayout({ children }: { children: ReactNode }) {
   return (
     <AuthGuard roles={ROLES}>
