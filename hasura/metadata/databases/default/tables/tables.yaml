@@ -1,1 +1,6 @@
 - "!include public_admin_user.yaml"
+- "!include public_gym_settings.yaml"
+- "!include public_opening_hours.yaml"
+- "!include public_opening_hours_slot.yaml"
+- "!include public_special_day.yaml"
+- "!include public_special_day_range.yaml"

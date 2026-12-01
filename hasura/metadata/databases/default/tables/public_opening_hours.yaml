@@ -1,0 +1,16 @@
+# Horario de atención (public schedule: every Cliente can read it).
+table: { name: opening_hours, schema: public }
+select_permissions:
+  - role: administrator
+    permission: { columns: [id, weekday, opens_at, closes_at, created_at], filter: {}, allow_aggregations: true }
+  - role: customer
+    permission: { columns: [id, weekday, opens_at, closes_at], filter: {} }
+insert_permissions:
+  - role: administrator
+    permission: { check: {}, columns: [weekday, opens_at, closes_at] }
+update_permissions:
+  - role: administrator
+    permission: { filter: {}, check: {}, columns: [weekday, opens_at, closes_at] }
+delete_permissions:
+  - role: administrator
+    permission: { filter: {} }

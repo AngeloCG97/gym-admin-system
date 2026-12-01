@@ -1,0 +1,11 @@
+# Datos del Gimnasio: a single row (id = true) created by its migration. The Administrador edits it
+# (no insert/delete); every Cliente reads it (WhatsApp for "¿Olvidaste tu contraseña?", dirección).
+table: { name: gym_settings, schema: public }
+select_permissions:
+  - role: administrator
+    permission: { columns: [id, whatsapp_phone, address, updated_at], filter: {} }
+  - role: customer
+    permission: { columns: [whatsapp_phone, address], filter: {} }
+update_permissions:
+  - role: administrator
+    permission: { filter: {}, check: {}, columns: [whatsapp_phone, address] }

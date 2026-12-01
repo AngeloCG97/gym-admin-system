@@ -1,0 +1,19 @@
+# Ranges of a Horario especial (owned by special_day, deleted with it).
+table: { name: special_day_range, schema: public }
+object_relationships:
+  - name: special_day
+    using: { foreign_key_constraint_on: special_day_id }
+select_permissions:
+  - role: administrator
+    permission: { columns: [id, special_day_id, opens_at, closes_at, created_at], filter: {}, allow_aggregations: true }
+  - role: customer
+    permission: { columns: [id, special_day_id, opens_at, closes_at], filter: {} }
+insert_permissions:
+  - role: administrator
+    permission: { check: {}, columns: [special_day_id, opens_at, closes_at] }
+update_permissions:
+  - role: administrator
+    permission: { filter: {}, check: {}, columns: [opens_at, closes_at] }
+delete_permissions:
+  - role: administrator
+    permission: { filter: {} }

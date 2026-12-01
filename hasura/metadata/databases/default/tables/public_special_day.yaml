@@ -1,0 +1,21 @@
+# Horario especial (public schedule: every Cliente can read it). Ranges are nested: insert with
+# `ranges: { data: [...] }`; edit with update + delete_special_day_range + insert_special_day_range in one mutation.
+table: { name: special_day, schema: public }
+array_relationships:
+  - name: ranges
+    using:
+      foreign_key_constraint_on: { column: special_day_id, table: { name: special_day_range, schema: public } }
+select_permissions:
+  - role: administrator
+    permission: { columns: [id, date, name, is_closed, created_at], filter: {}, allow_aggregations: true }
+  - role: customer
+    permission: { columns: [id, date, name, is_closed], filter: {} }
+insert_permissions:
+  - role: administrator
+    permission: { check: {}, columns: [date, name, is_closed] }
+update_permissions:
+  - role: administrator
+    permission: { filter: {}, check: {}, columns: [date, name, is_closed] }
+delete_permissions:
+  - role: administrator
+    permission: { filter: {} }
