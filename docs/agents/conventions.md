@@ -82,8 +82,8 @@ Both `npm run check` and `npm test` must pass before a task is done. The stack u
 
 - DB/GraphQL/code identifiers in English, singular snake_case tables (`plan.md` → "Modelo"): `admin_user`,
   `customer`, `plan` (= Modalidad), `payment` (= Pago), `opening_hours`, `special_day`, `gym_settings`,
-  `gym_class`, `class_schedule`, `class_cancellation`, `routine_template`, `routine`, `routine_day`,
-  `routine_exercise`, `push_subscription`, `notification`. Code names don't follow the UI terms; the UI does.
+  `gym_class`, `class_schedule`, `class_cancellation`, `routine` (Rutina; Plantilla de rutina when
+  `customer_id` is null), `routine_day`, `routine_exercise`, `customer_visible_routine` (view), `push_subscription`, `notification`. Code names don't follow the UI terms; the UI does.
 - UI text and routes in Spanish using `CONTEXT.md` terms (Cliente, Modalidad, Pago, Vencimiento, Estado de pago,
   Rutina, Clase, Horario de atención, Horario especial…), respecting its `_Evitar_` lists. Routes of the
   Administrador: `/clientes/`, `/pagos/`, `/modalidades/`, `/rutinas/`, `/clases/`, `/horarios/`,
@@ -295,6 +295,11 @@ mutation in one transaction, so the function is all-or-nothing and needs no back
   (e.g. `clientes/customers.ts` → `customerWhere`); query key `['customers', where]` with
   `placeholderData: (prev) => prev` so the list doesn't flash while typing; mutations invalidate the prefix.
   Text search = `_or` of `_ilike` with `%`/`_` escaped. Enum columns are GraphQL enums: pass the value as a string variable.
+- Rutinas: one editor for Plantillas and Rutinas, `rutinas/RoutineEditor.tsx` (`routineId`, `readOnly`; query key
+  `['routine', id]`); GraphQL documents and helpers (`moveUpdates` for the up/down arrows via `update_<table>_many`,
+  `formatExerciseSummary`) in `rutinas/routines.ts`. A Cliente's Rutinas are created only by `assign_routine`; a
+  Cliente (`customer`) reads `routine`/`routine_day`/`routine_exercise` filtered by `customer_visible_routine`
+  (active + 2 previous, `rank` 1..3: order with `order_by: { customer_visible: { rank: asc } }`).
 - MUI 9 `Stack` has no system props: put `justifyContent`/`alignItems` inside `sx`.
 - PWA: hand-written service worker, no plugin. `frontend/pwa/` holds the manifest builder (`manifest.mjs`, colors
   from `brand.ts`), the tested caching policy (`sw-policy.mjs`, `routeRequest` → `'cache' | 'network-only'`) and
