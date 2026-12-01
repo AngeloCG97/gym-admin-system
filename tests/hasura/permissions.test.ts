@@ -11,7 +11,7 @@ import {
 } from '../helpers/hasura.ts';
 
 /**
- * Hasura permissions for the roles `administrator` (the Administrador: everything) and, from T03 on,
+ * Hasura permissions for the roles `administrator` (the Administrador: everything) and
  * `customer` (a Cliente: only their own rows). Each task that adds tables, views or functions
  * extends this file with one `describe` per table.
  */
@@ -232,5 +232,58 @@ describe('customer', () => {
     const result = await graphql('{ customer { id password_hash } }', { auth: { token: await signTestJwt({ role }) } });
     expect(result.data).toBeUndefined();
     expect(errorCode(result)).toBe('validation-failed');
+  });
+});
+
+describe('customer as the Cliente (role customer)', () => {
+  const created: string[] = [];
+
+  async function createCustomer(phone: string, name: string) {
+    const result = await asRoot<{ insert_customer_one: { id: string } }>(
+      `mutation ($object: customer_insert_input!) { insert_customer_one(object: $object) { id } }`,
+      { object: { name, phone, password_hash: 'x', notes: 'Solo para el Administrador' } },
+    );
+    if (result.errors) throw new Error(JSON.stringify(result.errors));
+    created.push(result.data!.insert_customer_one.id);
+    return result.data!.insert_customer_one.id;
+  }
+
+  afterAll(async () => {
+    await asRoot(`mutation ($ids: [uuid!]!) { delete_customer(where: { id: { _in: $ids } }) { affected_rows } }`, {
+      ids: created,
+    });
+  });
+
+  it('sees only their own row, and not another Cliente', async () => {
+    const ana = await createCustomer('79990101', 'Ana Propia');
+    const luis = await createCustomer('79990102', 'Luis Ajeno');
+
+    const list = await asCustomer<{ customer: { id: string; name: string; phone: string }[] }>(
+      ana,
+      `{ customer {
+        id name phone must_change_password national_id birth_date emergency_contact_name emergency_contact_phone created_at
+      } }`,
+    );
+    expect(list.errors).toBeUndefined();
+    expect(list.data!.customer).toHaveLength(1);
+    expect(list.data!.customer[0]).toMatchObject({ id: ana, name: 'Ana Propia', phone: '79990101', must_change_password: true });
+
+    const other = await asCustomer<{ customer_by_pk: unknown }>(ana, `query ($id: uuid!) { customer_by_pk(id: $id) { id } }`, {
+      id: luis,
+    });
+    expect(other.errors).toBeUndefined();
+    expect(other.data!.customer_by_pk).toBeNull();
+  });
+
+  it('cannot read notes nor aggregate Clientes', async () => {
+    const id = await createCustomer('79990103', 'Sin notas');
+    expect(errorCode(await asCustomer(id, '{ customer { notes } }'))).toBe('validation-failed');
+    expect(errorCode(await asCustomer(id, '{ customer_aggregate { aggregate { count } } }'))).toBe('validation-failed');
+  });
+
+  it('cannot insert, update or delete Clientes (password changes go through Hapi)', async () => {
+    const token = await signTestJwt({ role: 'customer', userId: crypto.randomUUID() });
+    const mutations = await rootFieldNames(token, 'mutationType');
+    expect(mutations.filter((name) => /_customer(_|$)/.test(name))).toEqual([]);
   });
 });

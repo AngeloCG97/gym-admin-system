@@ -8,9 +8,7 @@ import {
   TEMPORARY_PASSWORD_ALPHABET,
   TEMPORARY_PASSWORD_LENGTH,
 } from '../src/customers/temporary-password.ts';
-import { createServer } from '../src/server.ts';
-
-const JWT_SECRET = 'test-secret-that-is-at-least-32-characters-long';
+import { buildTestServer, JWT_SECRET } from './fakes.ts';
 const CUSTOMER_ID = '11111111-1111-4111-8111-111111111111';
 
 interface StoredCustomer extends NewCustomer {
@@ -39,16 +37,7 @@ function memoryCustomers(rows: StoredCustomer[] = []): CustomerStore & { rows: S
 }
 
 function buildServer(customers: CustomerStore) {
-  return createServer({
-    config: {
-      port: 0,
-      host: 'localhost',
-      corsOrigins: ['http://localhost:3000'],
-      jwt: { secret: JWT_SECRET, expiresInSeconds: 3600 },
-    },
-    adminUsers: { findByUsername: async () => null, count: async () => 1, create: async () => {} },
-    customers,
-  });
+  return buildTestServer({ customers });
 }
 
 async function bearer(role: Role = ADMIN_ROLE) {
@@ -182,12 +171,10 @@ describe('POST /customers', () => {
     const res = await buildServer(store).inject({
       method: 'POST',
       url: '/customers',
-      headers: { authorization: await bearer('customer' as Role) },
+      headers: { authorization: await bearer('customer') },
       payload,
     });
-    // `customer` is not an issued role yet (T03), so its token is rejected as invalid (401);
-    // once T03 adds it to ROLES this becomes 403. Either way nothing is created.
-    expect([401, 403]).toContain(res.statusCode);
+    expect(res.statusCode).toBe(403);
     expect(store.rows).toHaveLength(0);
   });
 });

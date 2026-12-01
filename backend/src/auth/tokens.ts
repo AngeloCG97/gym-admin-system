@@ -2,15 +2,16 @@ import Boom from '@hapi/boom';
 import { jwtVerify, SignJWT } from 'jose';
 
 /**
- * Hasura roles issued by Hapi. T01 only issues `administrator` (the Administrador); T03 adds `customer`
- * (the Cliente) to this list and to the login. Each token carries exactly one role.
+ * Hasura roles issued by Hapi: `administrator` (the Administrador) and `customer` (a Cliente).
+ * Each token carries exactly one role.
  *
  * Never issue the role `admin`: it is Hasura's built-in superuser role, so a JWT with it skips every
  * permission (it could read `admin_user` and the password hashes). The Administrador's role is
  * `administrator`, with explicit permissions on each table like any other role.
  */
 export const ADMIN_ROLE = 'administrator';
-export const ROLES = [ADMIN_ROLE] as const;
+export const CUSTOMER_ROLE = 'customer';
+export const ROLES = [ADMIN_ROLE, CUSTOMER_ROLE] as const;
 export type Role = (typeof ROLES)[number];
 
 export const HASURA_CLAIMS_NAMESPACE = 'https://hasura.io/jwt/claims';
@@ -25,7 +26,7 @@ export interface AccessToken {
 /** Who a token belongs to: `id` becomes `X-Hasura-User-Id` (`admin_user.id`, or `customer.id` for `customer`). */
 export interface Principal {
   id: string;
-  /** Display name (`name` claim): the username of the Administrador. */
+  /** Display name (`name` claim): the username of the Administrador or the name of the Cliente. */
   name: string;
   role: Role;
 }

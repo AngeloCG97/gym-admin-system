@@ -31,7 +31,7 @@ export async function graphql<T = Record<string, unknown>>(
 }
 
 /**
- * Hasura roles (backend/src/auth/tokens.ts). `customer` is issued from T03 on. Never `admin`: that is
+ * Hasura roles (backend/src/auth/tokens.ts). Never `admin`: that is
  * Hasura's superuser role and skips every permission.
  */
 export type Role = 'administrator' | 'customer';
@@ -43,7 +43,7 @@ export async function asAdmin<T = Record<string, unknown>>(query: string, variab
 
 /**
  * Shorthand for a request as the `customer` role (a Cliente): `X-Hasura-User-Id` = `customerId`.
- * Use it from T03 on to check that a Cliente only sees their own rows.
+ * Use it to check that a Cliente only sees their own rows.
  */
 export async function asCustomer<T = Record<string, unknown>>(
   customerId: string,
