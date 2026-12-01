@@ -1,0 +1,47 @@
+# Rutina of a Cliente (`customer_id`) or Plantilla de rutina (`customer_id` NULL); `archived_at` NULL = active.
+# The Administrador inserts only Plantillas (no `customer_id` column on insert): a Cliente's Rutinas are created by
+# `assign_routine`, the only way to archive one too. Archived Rutinas (historial) are read-only.
+# A Cliente (`customer`) reads only their visible Rutinas (`customer_visible_routine`: the active one + 2 previous).
+table:
+  name: routine
+  schema: public
+object_relationships:
+  - name: customer
+    using:
+      foreign_key_constraint_on: customer_id
+  - name: customer_visible
+    using:
+      manual_configuration:
+        remote_table: { name: customer_visible_routine, schema: public }
+        column_mapping: { id: routine_id }
+array_relationships:
+  - name: days
+    using:
+      foreign_key_constraint_on:
+        column: routine_id
+        table: { name: routine_day, schema: public }
+select_permissions:
+  - role: administrator
+    permission:
+      columns: [id, customer_id, name, notes, archived_at, created_at]
+      filter: {}
+      allow_aggregations: true
+  - role: customer
+    permission:
+      columns: [id, customer_id, name, notes, archived_at, created_at]
+      filter: { customer_visible: { customer_id: { _eq: X-Hasura-User-Id } } }
+insert_permissions:
+  - role: administrator
+    permission:
+      check: {}
+      columns: [name, notes]
+update_permissions:
+  - role: administrator
+    permission:
+      filter: { archived_at: { _is_null: true } }
+      check: {}
+      columns: [name, notes]
+delete_permissions:
+  - role: administrator
+    permission:
+      filter: {}

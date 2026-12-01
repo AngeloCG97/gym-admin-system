@@ -23,6 +23,7 @@ import { formatDate } from '@/lib/dates';
 import { GraphQLRequestError, gqlRequest } from '@/lib/graphql';
 import { formatPhone, whatsappUrl } from '@/lib/phone';
 import { CustomerDialog } from '../CustomerDialog';
+import { CustomerRoutines } from '../CustomerRoutines';
 import { CUSTOMER_FIELDS, type Customer } from '../customers';
 import { TemporaryPasswordDialog, type TemporaryPassword } from '../TemporaryPasswordDialog';
 
@@ -188,6 +189,8 @@ function CustomerDetail({ id }: { id: string }) {
           </Button>
         </CardContent>
       </Card>
+
+      <CustomerRoutines customerId={customer.id} />
 
       {editing && <CustomerDialog key={customer.id} customer={customer} onClose={() => setEditing(false)} />}
       {credentials && (

@@ -1,0 +1,33 @@
+# Ejercicio of a Día de rutina, ordered by `position`. Only editable while its Rutina is not archived.
+table:
+  name: routine_exercise
+  schema: public
+object_relationships:
+  - name: day
+    using:
+      foreign_key_constraint_on: routine_day_id
+select_permissions:
+  - role: administrator
+    permission:
+      columns: [id, routine_day_id, position, name, sets, reps, load, rest, notes, created_at]
+      filter: {}
+      allow_aggregations: true
+  - role: customer
+    permission:
+      columns: [id, routine_day_id, position, name, sets, reps, load, rest, notes]
+      filter: { day: { routine: { customer_visible: { customer_id: { _eq: X-Hasura-User-Id } } } } }
+insert_permissions:
+  - role: administrator
+    permission:
+      check: { day: { routine: { archived_at: { _is_null: true } } } }
+      columns: [routine_day_id, position, name, sets, reps, load, rest, notes]
+update_permissions:
+  - role: administrator
+    permission:
+      filter: { day: { routine: { archived_at: { _is_null: true } } } }
+      check: {}
+      columns: [position, name, sets, reps, load, rest, notes]
+delete_permissions:
+  - role: administrator
+    permission:
+      filter: { day: { routine: { archived_at: { _is_null: true } } } }

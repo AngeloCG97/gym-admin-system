@@ -82,3 +82,53 @@ export async function insertSpecialDay(
   }
   return day!.id;
 }
+/**
+ * Inserts a Plantilla de rutina (no `customerId`) or a Rutina of a Cliente (`routine`). A Cliente's Rutina is
+ * active unless `archivedAt` is given (at most one active per Cliente; use `assign_routine` to build history).
+ */
+export async function insertRoutine(
+  db: pg.PoolClient,
+  {
+    customerId = null as string | null,
+    name = 'Hipertrofia principiante',
+    notes = null as string | null,
+    archivedAt = null as string | null,
+  } = {},
+) {
+  const { rows: [routine] } = await db.query<{ id: string }>(
+    `INSERT INTO routine (customer_id, name, notes, archived_at) VALUES ($1, $2, $3, $4) RETURNING id`,
+    [customerId, name, notes, archivedAt],
+  );
+  return routine!.id;
+}
+
+/** Inserts a Día de rutina (`routine_day`). */
+export async function insertRoutineDay(db: pg.PoolClient, routineId: string, { name = 'Día 1', position = 1 } = {}) {
+  const { rows: [day] } = await db.query<{ id: string }>(
+    `INSERT INTO routine_day (routine_id, name, position) VALUES ($1, $2, $3) RETURNING id`,
+    [routineId, name, position],
+  );
+  return day!.id;
+}
+
+/** Inserts an Ejercicio (`routine_exercise`) into a Día de rutina. */
+export async function insertRoutineExercise(
+  db: pg.PoolClient,
+  dayId: string,
+  {
+    name = 'Press de banca',
+    position = 1,
+    sets = '4' as string | null,
+    reps = '10-12' as string | null,
+    load = null as string | null,
+    rest = null as string | null,
+    notes = null as string | null,
+  } = {},
+) {
+  const { rows: [exercise] } = await db.query<{ id: string }>(
+    `INSERT INTO routine_exercise (routine_day_id, name, position, sets, reps, load, rest, notes)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
+    [dayId, name, position, sets, reps, load, rest, notes],
+  );
+  return exercise!.id;
+}

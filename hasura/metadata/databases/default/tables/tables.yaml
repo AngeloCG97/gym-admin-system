@@ -6,3 +6,7 @@
 - "!include public_opening_hours_slot.yaml"
 - "!include public_special_day.yaml"
 - "!include public_special_day_range.yaml"
+- "!include public_routine.yaml"
+- "!include public_routine_day.yaml"
+- "!include public_routine_exercise.yaml"
+- "!include public_customer_visible_routine.yaml"

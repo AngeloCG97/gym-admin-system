@@ -1,0 +1,21 @@
+# View: the Rutinas a Cliente may see (active one + 2 previous), `rank` 1..3 newest first. Read-only.
+# Used by the `customer` permissions of routine / routine_day / routine_exercise.
+table:
+  name: customer_visible_routine
+  schema: public
+object_relationships:
+  - name: routine
+    using:
+      manual_configuration:
+        remote_table: { name: routine, schema: public }
+        column_mapping: { routine_id: id }
+select_permissions:
+  - role: administrator
+    permission:
+      columns: [routine_id, customer_id, rank]
+      filter: {}
+      allow_aggregations: true
+  - role: customer
+    permission:
+      columns: [routine_id, customer_id, rank]
+      filter: { customer_id: { _eq: X-Hasura-User-Id } }
