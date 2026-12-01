@@ -65,6 +65,7 @@ export function OpeningHoursDialog({
       notify.success('Horario de atención guardado');
       qc.invalidateQueries({ queryKey: ['opening-hours'] });
       qc.invalidateQueries({ queryKey: ['opening-hours-between'] });
+      qc.invalidateQueries({ queryKey: ['class-occurrences'] });
       onClose();
     },
     onError: (e) =>

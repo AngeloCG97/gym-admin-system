@@ -68,6 +68,7 @@ export function SpecialDayDialog({ specialDay, onClose }: { specialDay?: Special
     notify.success(message);
     qc.invalidateQueries({ queryKey: ['special-days'] });
     qc.invalidateQueries({ queryKey: ['opening-hours-between'] });
+    qc.invalidateQueries({ queryKey: ['class-occurrences'] });
     onClose();
   };
 

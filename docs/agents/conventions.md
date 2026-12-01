@@ -35,7 +35,7 @@ frontend/src/
                           wake (cold start), connectivity, dates, money (formatColones, parseColones),
                           api (apiPost: protected Hapi endpoints), phone (normalizePhone, formatPhone, whatsappUrl),
                           hours (12 h a. m./p. m., weekdays)
-  graphql/                GraphQL documents + types shared by several pages (opening-hours, gym-settings)
+  graphql/                GraphQL documents + types shared by several pages (opening-hours, gym-settings, class-occurrences)
   theme/                  brand.ts (the only hex values), theme.ts (MUI theme, dark only), ThemeRegistry
 frontend/pwa/             manifest.mjs, sw-policy.mjs (+ test), sw.template.js
 frontend/scripts/         build-pwa.mjs (postbuild: out/sw.js + manifest), generate-icons.mjs (`npm run icons`)
@@ -257,6 +257,30 @@ mutation in one transaction, so the function is all-or-nothing and needs no back
   (`opening_hours_slot`: `SELECT NULL::date AS day, … WHERE false`), with select permissions for the roles that call it.
 - Gimnasio: `GYM_SETTINGS_QUERY` (`src/graphql/gym-settings.ts`); WhatsApp links with `whatsappUrl(phone, text?)`
   (`src/lib/phone.ts`); hide the link when `whatsapp_phone` is null.
+
+## Clases (T09)
+
+- Tables: `gym_class` (`name`, `instructor`/`description` optional) → `class_schedule` (Horario de clase: `weekday`
+  ISO, `starts_at < ends_at`, `ends_at` may be `24:00`; cascade) → `class_cancellation` (manual Clase cancelada:
+  `date` + optional `reason`, unique per (schedule, date), the date must fall on the schedule's weekday — trigger,
+  `data-exception` "La fecha no cae en lunes …"; cascade). Changing a schedule's `weekday` deletes its cancellations.
+  `customer` reads `gym_class`/`class_schedule` (relationships `schedules`, `gym_class`) but **not** `class_cancellation`.
+- **Clases por fecha**: never recompute them in the frontend; use `class_occurrences(from_day date, to_day date)`
+  (≤ 93 dates; `administrator` and `customer`), one row per date and Horario de clase ordered by day and time:
+  `day, weekday, class_id, class_schedule_id, name, instructor, starts_at, ends_at, status ('scheduled' | 'cancelled'),
+  cancellation ('automatic' | 'manual' | null), reason, outside_opening_hours`.
+  Automatic = that date has a Horario especial and the Gimnasio is closed or no single range contains the whole Clase
+  (`reason` = its name); manual = a `class_cancellation` row (`reason` may be null). When both apply the automatic one is
+  returned (the manual row stays and applies again if the Horario especial goes away). Without a Horario especial a
+  Clase outside the weekly Horario de atención stays `scheduled` with `outside_opening_hours = true`: a configuration
+  error the Administrador's screens warn about and the Cliente's ignore.
+- Frontend: `src/graphql/class-occurrences.ts` (`CLASS_OCCURRENCES` with `$from`/`$to`, `ClassOccurrence`,
+  `groupOccurrencesByDay`, `cancellationText` → `Cancelada: <motivo>`), query key `['class-occurrences', from, to]`.
+  Anything that changes Clases, cancellations, Horarios especiales or the Horario de atención invalidates the
+  `['class-occurrences']` prefix. Date windows with `addDays(iso, n)` (`src/lib/dates.ts`).
+- "Cancelar esta fecha" = `insert_class_cancellation_one`; "Deshacer cancelación" =
+  `delete_class_cancellation(where: { class_schedule_id, date })` (only for `cancellation = 'manual'`).
+  T13's event triggers on `class_cancellation` / `special_day` are not defined yet.
 
 ## Backend (Hapi)
 
