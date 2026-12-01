@@ -1,0 +1,297 @@
+# Conventions (read this before implementing a task)
+
+Architecture is fixed by ADR-0001/0002/0003 and the task list in `docs/plan.md` (same stack and layout as
+conkora-admin-system). This file says *where things go* and *how to add them*. Keep it accurate when you
+change or add a pattern.
+
+## Layout
+
+```
+render.yaml               Render Blueprint for Hapi (`xtreme-api`, production); deploy guide: docs/despliegue.md
+.github/workflows/        ci.yml (check + test), deploy-pages.yml (frontend → Pages), hasura-deploy.yml (→ Hasura Cloud)
+docker-compose.yml        project `xtreme`: Postgres 17 (db `xtreme`) + Hasura v2.51 (cli-migrations image) + Hapi (backend/Dockerfile)
+package.json              Orchestration scripts only (no workspaces; each folder has its own lockfile)
+scripts/test-integration.sh
+hasura/
+  migrations/default/<ms-timestamp>_<name>/{up,down}.sql
+  metadata/databases/default/tables/{tables.yaml, public_<table>.yaml}
+  metadata/databases/default/functions/functions.yaml
+backend/src/              Hapi on Node 24, TypeScript run directly by node (type stripping, no build)
+  index.ts                boot: wait for Hasura, ensure initial Administrador, start
+  server.ts               createServer(deps): registers route modules (tests use server.inject)
+  routes/*.ts             one module per feature, exports ServerRoute[] (health, auth)
+  auth/                   tokens (roles, JWT claims, requireRole), passwords (bcrypt), admin-user store, initial admin
+  hasura.ts               createHasuraAdminClient (admin secret; only Hapi has it), waitForHasura
+backend/test/*.test.ts    unit tests (vitest, server.inject, in-memory fakes)
+frontend/src/
+  app/login/page.tsx      public
+  app/(app)/layout.tsx    AuthGuard roles=['administrator'] + AppShell: the Administrador's pages
+  app/(app)/<seccion>/page.tsx
+  components/feedback/    FeedbackProvider (useNotify, useConfirm), Loading
+  components/layout/      AppShell, AuthGuard (+ useSession), navigation.ts (menu per role), PageHeader, Logo, ComingSoon
+  components/pwa/         PwaUpdater (registers sw.js, "Hay una versión nueva"), OfflineBanner
+  lib/                    config, session (JWT + role in localStorage), auth (login), graphql (gqlRequest),
+                          wake (cold start), connectivity, dates
+  theme/                  brand.ts (the only hex values), theme.ts (MUI theme, dark only), ThemeRegistry
+frontend/pwa/             manifest.mjs, sw-policy.mjs (+ test), sw.template.js
+frontend/scripts/         build-pwa.mjs (postbuild: out/sw.js + manifest), generate-icons.mjs (`npm run icons`)
+tests/                    integration tests against the running stack
+  helpers/env.ts          URLs/secrets (defaults = docker-compose defaults)
+  helpers/hasura.ts       graphql(), asAdmin() (role administrator), asCustomer(id), asRoot() (admin secret, setup/cleanup only),
+                          signTestJwt({ role, userId }), rootFieldNames(), typeNames()
+  helpers/db.ts           withRollback(fn) — pg client inside a rolled-back transaction
+  helpers/fixtures.ts     insertAdminUser … (one builder per table, added by each task)
+  hasura/permissions.test.ts   role permissions, one `describe` per table
+  api/*.test.ts           Hapi endpoints end to end
+  db/*.test.ts            SQL tables, views and functions
+```
+
+## Commands (always `source ~/.nvm/nvm.sh && nvm use 24` first; `.nvmrc` = 24)
+
+| What | Command |
+| --- | --- |
+| Install deps | `npm run setup` |
+| Start / stop stack | `npm run stack:up` / `npm run stack:down` |
+| Wipe DB and restart | `npm run stack:reset` |
+| Frontend dev server | `npm run dev` (http://localhost:3000, login `admin` / `xtreme-dev`) |
+| Lint + typecheck + static build | `npm run check` |
+| All tests | `npm test` (= `test:unit` + `test:integration`; the latter runs `docker compose up -d --build --wait` first and leaves the stack running) |
+| One integration file | `scripts/test-integration.sh hasura/permissions.test.ts` |
+| PWA icons | `npm run icons --prefix frontend` |
+
+Both `npm run check` and `npm test` must pass before a task is done. The stack uses ports 5432/8080/4000
+(conkora's stack uses the same ones: stop it with `docker compose -p conkora stop` first).
+
+## Deployment (ADR-0002, `docs/despliegue.md`)
+
+- Frontend → GitHub Pages under `NEXT_PUBLIC_BASE_PATH` (`/gym-admin-system`). Never hard-code URLs or
+  paths: Hasura/Hapi URLs come from `config` (`src/lib/config.ts`, `NEXT_PUBLIC_*` repo variables), files in
+  `public/` go through `assetPath()`, `Link`/`router` paths are written without basePath (Next adds it), and
+  `window.location` must prefix `config.basePath` (see `redirectToLogin`).
+- Hapi → Render (`render.yaml`, service `xtreme-api`, free plan sleeps). Calls to Hapi that a user waits on go
+  through `fetchWhileWaking` (`src/lib/wake.ts`): retries network/502–504 errors for up to 90 s while the UI says
+  "Despertando el servidor…". New backend env var: also add it to `render.yaml` (`sync: false` if secret) and
+  to the guide's table.
+- Hasura Cloud gets migrations + metadata only from `hasura-deploy.yml` on push to `main` (`hasura/**`);
+  the database URL is the env var `PG_DATABASE_URL` (`databases.yaml`). Production CORS origin is
+  `https://angelocg97.github.io` (no path) in both `CORS_ORIGIN` (Hapi) and `HASURA_GRAPHQL_CORS_DOMAIN`.
+
+## Naming
+
+- DB/GraphQL/code identifiers in English, singular snake_case tables (`plan.md` → "Modelo"): `admin_user`,
+  `customer`, `plan` (= Modalidad), `payment` (= Pago), `opening_hours`, `special_day`, `gym_settings`,
+  `gym_class`, `class_schedule`, `class_cancellation`, `routine_template`, `routine`, `routine_day`,
+  `routine_exercise`, `push_subscription`, `notification`. Code names don't follow the UI terms; the UI does.
+- UI text and routes in Spanish using `CONTEXT.md` terms (Cliente, Modalidad, Pago, Vencimiento, Estado de pago,
+  Rutina, Clase, Horario de atención, Horario especial…), respecting its `_Evitar_` lists. Routes of the
+  Administrador: `/clientes/`, `/pagos/`, `/modalidades/`, `/rutinas/`, `/clases/`, `/horarios/`,
+  `/ingresos/`, `/gimnasio/`. The person who manages everything is "Administrador" in the UI, never "admin".
+
+## Roles and authentication
+
+- Hapi issues one JWT per login (`POST /auth/login` → `{ token, expiresAt, role }`) with exactly one Hasura role
+  (`backend/src/auth/tokens.ts` → `ROLES`):
+  - `administrator`: the Administrador (`admin_user.id` as `X-Hasura-User-Id`). Full CRUD on everything it needs.
+  - `customer` (from T03): a Cliente (`customer.id` as `X-Hasura-User-Id`). Only their own rows, plus the
+    public schedule (horarios, Clases).
+- **Never use the role `admin`.** It is Hasura's built-in superuser role: a JWT with it skips every permission
+  (it would read `admin_user` and the password hashes). `backend/test/auth.test.ts` and
+  `tests/hasura/permissions.test.ts` guard this.
+- Adding `customer` (T03): add it to `ROLES` in `backend/src/auth/tokens.ts`, `frontend/src/lib/session.ts`,
+  `Role` in `tests/helpers/hasura.ts` (already there), a menu in `NAV_ITEMS_BY_ROLE`, and a separate layout
+  (route group) with `<AuthGuard roles={['customer']}>` so a Cliente never renders an Administrador route.
+- Protected Hapi endpoints are `auth: false` in Hapi and call
+  `await requireRole(request.headers.authorization, deps.jwt.secret, [ADMIN_ROLE])` first (401 without/invalid
+  token, 403 for another role). Never trust ids from the payload over the token's `id`.
+- `admin_user` (and later `customer.password_hash`) are never exposed to any role: no permission on
+  `admin_user`; when `customer` gets permissions, list columns explicitly and leave out `password_hash`.
+
+## Adding a table (migration + metadata + permissions)
+
+1. Create `hasura/migrations/default/<Date.now()>_<snake_name>/up.sql` and `down.sql` (timestamp must be
+   greater than the previous one). Never edit a migration that is already on `main`; add a new one.
+   Schema rules: `id uuid PRIMARY KEY DEFAULT gen_random_uuid()` for entities;
+   money **`numeric(12,2)` in colones (₡)**, one currency only, with CHECKs (`>= 0`, `> 0`);
+   dates of the business (`paid_on`, `due_on`, `date`) are `date`, not `timestamptz`;
+   `created_at timestamptz NOT NULL DEFAULT now()`; FKs `ON DELETE RESTRICT` when the child is history that
+   must block deletion (Cliente → Pagos: "se borra solo sin Pagos") or `CASCADE` for owned children
+   (Rutina → Días → Ejercicios). Fixed value lists are Hasura enum tables: `value text PRIMARY KEY, comment text`
+   (`comment` = Spanish label), seeded in the migration, `is_enum: true` in metadata.
+2. Add `hasura/metadata/databases/default/tables/public_<table>.yaml` and include it in `tables.yaml`
+   (keep alphabetical). Entity with full CRUD for `administrator`:
+
+   ```yaml
+   table: { name: plan, schema: public }
+   select_permissions:
+     - role: administrator
+       permission: { columns: [id, name, days, price, created_at], filter: {}, allow_aggregations: true }
+     - role: customer
+       permission: { columns: [id, name, days, price], filter: {} }
+   insert_permissions:
+     - role: administrator
+       permission: { check: {}, columns: [name, days, price] }
+   update_permissions:
+     - role: administrator
+       permission: { filter: {}, check: {}, columns: [name, days, price] }
+   delete_permissions:
+     - role: administrator
+       permission: { filter: {} }
+   ```
+   Rows of a Cliente for `customer`: `filter: { customer_id: { _eq: X-Hasura-User-Id } }` (on `customer` itself:
+   `{ id: { _eq: X-Hasura-User-Id } }`), select only, explicit columns. Views and enum tables get **only**
+   `select_permissions`. `admin_user` gets none — never add any.
+3. Apply: `docker compose restart hasura` (the image applies pending migrations + metadata on start).
+   If you changed an already-applied migration locally, use `npm run stack:reset`.
+4. Test in `tests/hasura/permissions.test.ts` (one `describe` per table): `asAdmin` can
+   insert/select/update/delete (clean up with `asRoot` in `afterAll`); for views/enum tables the
+   `insert_*`/`update_*` root fields are absent (`rootFieldNames(token, 'mutationType')`); for `customer`,
+   `asCustomer(id)` sees only its rows and no forbidden columns.
+
+Hasura returns numerics as JSON numbers (`HASURA_GRAPHQL_STRINGIFY_NUMERIC_TYPES` is off).
+Hasura answers auth/permission errors with HTTP 200 + `errors[].extensions.code`
+(CHECK constraint failures come back as `permission-error` with message "Check constraint violation...", not `constraint-violation`;
+`invalid-headers` = no JWT, `invalid-jwt` = expired/bad signature, `validation-failed` = field not in role schema,
+`constraint-violation` = FK/unique/check failed).
+
+## Dates and money
+
+- Every date and time is Costa Rica's (`America/Costa_Rica`, UTC-6, no DST). "Today" in SQL is always
+  `(now() AT TIME ZONE 'America/Costa_Rica')::date` — never `current_date` or `now()::date` (the server runs
+  in UTC, so after 18:00 in Costa Rica they already say tomorrow). Views/functions that depend on today
+  (Estado de pago, Próximos Vencimientos, Clases de hoy) compute it like that; functions that take a date
+  (e.g. `register_payment(..., paid_on)`) receive it from the caller.
+- Frontend: `src/lib/dates.ts` (`formatDate`, `formatDateRange`, `todayIso`), never `new Date(iso)` for a
+  `date` column. `todayIso()` is the browser's local date (the Administrador is in Costa Rica).
+- Money: `numeric(12,2)` in colones, no multi-currency, no conversions. Round in SQL (`round(x, 2)`) and use
+  `COALESCE(sum(...), 0)` so empty aggregates are `0`, never null. Display with a single formatter in
+  `src/lib/money.ts` (₡, created by the first task that shows an amount, with unit tests); never format inline.
+
+## Adding a multi-step write (Hasura-tracked mutation function)
+
+When one user action must change several rows atomically (e.g. "Registrar Pago" computing the Vencimiento chain,
+"asignar Rutina" copying a Plantilla), write a Postgres function instead of a Hapi endpoint: Hasura runs each
+mutation in one transaction, so the function is all-or-nothing and needs no backend deploy.
+
+1. `CREATE FUNCTION ... RETURNS SETOF public.<tracked table> LANGUAGE plpgsql VOLATILE` in a new migration (`down.sql`:
+   `DROP FUNCTION` with its argument types). Qualify parameters that share a column name (`register_payment.amount`).
+2. Track it in `hasura/metadata/databases/default/functions/functions.yaml` with `configuration: { exposed_as: mutation }`
+   and `permissions: [{ role: administrator }]`:
+
+   ```yaml
+   - function: { name: register_payment, schema: public }
+     configuration: { exposed_as: mutation }
+     permissions:
+       - role: administrator
+   ```
+   GraphQL: `register_payment(args: { customer_id, plan_id, paid_on, amount }) { id }`.
+3. User-facing errors: `RAISE EXCEPTION '<Spanish message>' USING ERRCODE = 'invalid_parameter_value'` (22023). Hasura
+   returns it as `extensions.code = 'data-exception'` **with the message**; plain `RAISE EXCEPTION` (P0001) comes back as
+   `unexpected` / "database query error" and the message is lost for non-admin-secret roles.
+4. Concurrency: lock what you read (`SELECT ... FOR UPDATE`, e.g. the `customer` row before reading its last Pago) and,
+   when the function may *create* a row others could also create, take
+   `pg_advisory_xact_lock(hashtextextended('<function>:<key>', 0))` before looking for it (READ COMMITTED: the next
+   statement sees what the lock holder committed). Functions that touch the same chain must share the key.
+5. Relationships selected on the returned rows are read in the same statement snapshot, so they do **not** see rows the
+   function inserted: return the id and refetch (invalidate the query keys).
+6. Tests: `tests/db/<name>.test.ts` (logic, `withRollback`; concurrency with two `pg.Client`s on committed rows cleaned up in
+   `afterAll`) and a case in `tests/hasura/permissions.test.ts` (administrator can call it, error code/message, no JWT rejected,
+   `customer` cannot see it).
+
+## Adding a SQL view
+
+1. `CREATE VIEW` in a new migration (`down.sql`: `DROP VIEW`). Expose the columns frontends filter on (e.g.
+   `customer_id`, `status`, `due_on`) so the same `where` works on the table and on the view's `_aggregate`.
+2. Track it with a `public_<view>.yaml` (**only** `select_permissions`, `allow_aggregations: true` for `administrator`)
+   and add relationships from the tables (`manual_configuration` with `remote_table` + `column_mapping`), e.g.
+   `customer.payment_status` → `customer_payment_status`. Add a case to `tests/hasura/permissions.test.ts`: it can be
+   read, and no `insert_/update_/delete_<view>` mutation exists.
+3. Test the logic in `tests/db/<view>.test.ts` straight against Postgres (the **SQL test harness**):
+   `withRollback` gives a pg client inside a transaction that is always rolled back, so tests insert
+   fixtures freely, never leave data behind and can run in any order. NUMERIC comes back as JS `number`.
+   Build fixtures with `tests/helpers/fixtures.ts` (add a builder per table: `insertCustomer`, `insertPlan`,
+   `insertPayment`, …). Logic that depends on "today" must be testable with fixed dates: either take the date as a
+   parameter (function) or insert data relative to `(now() AT TIME ZONE 'America/Costa_Rica')::date` in the test.
+
+   ```ts
+   import { withRollback } from '../helpers/db.ts';
+   import { insertAdminUser } from '../helpers/fixtures.ts';
+   it('rechaza usuarios repetidos', () => withRollback(async (db) => {
+     await insertAdminUser(db, { username: 'dup' });
+     await expect(insertAdminUser(db, { username: 'dup' })).rejects.toThrow(/admin_user_username_key/);
+   }));
+   ```
+   Inside one `withRollback`, a failing statement aborts the transaction: put each expected error in its own test.
+4. Run: `scripts/test-integration.sh db/<view>.test.ts` locally (starts the stack, applies migrations);
+   CI runs the whole suite with `npm test`. After adding a migration to a running stack, `docker compose restart hasura`.
+
+## Backend (Hapi)
+
+- New endpoint: `backend/src/routes/<feature>.ts` exporting `xxxRoutes(deps): ServerRoute[]`, registered in
+  `server.ts`; validate payloads with Joi; errors with `@hapi/boom`; user-facing messages in Spanish; protected
+  endpoints start with `requireRole` (see "Roles and authentication").
+- Persistence goes through a small store interface (like `AdminUserStore` in `auth/admin-users.ts`) implemented with
+  the Hasura admin client, so unit tests swap it for an in-memory fake.
+- Node runs `.ts` directly: relative imports must end in `.ts`, `import type` for types, no enums /
+  namespaces / constructor parameter properties (`erasableSyntaxOnly`).
+- Hapi talks to Hasura with the admin secret via `createHasuraAdminClient` (`src/hasura.ts`); the browser never does.
+- Passwords: bcrypt via `auth/passwords.ts`; compare against `DUMMY_PASSWORD_HASH` when the user does not exist
+  (same timing), and answer the same generic message for unknown user and wrong password.
+- New env var: add to `src/config.ts`, `docker-compose.yml` (with a `xtreme-dev-…` dev default), `.env.example`,
+  `render.yaml`, the table in `docs/despliegue.md`, and `tests/helpers/env.ts` if tests need it.
+- Unit test with `createServer({ config, ...fakes }).inject(...)` in `backend/test/`.
+
+## Frontend
+
+- Static export only: no server components that fetch, no route handlers, no Server Actions, no dynamic
+  `[id]` routes. Pages that use hooks start with `'use client'`.
+- New section page: `src/app/(app)/<seccion>/page.tsx`; replace its `<ComingSoon>`; keep `ADMIN_NAV_ITEMS`
+  in `components/layout/navigation.ts` in sync. Start pages with `<PageHeader title=... actions=... />`.
+- The session (`useSession()` inside `AuthGuard`) has `role`; menus come from `NAV_ITEMS_BY_ROLE[role]`.
+- Detail pages use a query param, e.g. `src/app/(app)/clientes/detalle/page.tsx` at `/clientes/detalle/?id=<uuid>`.
+  `useSearchParams()` must be inside a component wrapped in `<Suspense fallback={<Loading />}>`
+  (the build fails otherwise). Link with `<Link href={`/clientes/detalle/?id=${id}`}>` (paths without
+  basePath; always keep the trailing slash before `?`).
+- Data: TanStack Query + `gqlRequest` (adds the JWT; on `invalid-jwt`/`invalid-headers` it clears the
+  session and redirects to `/login/`):
+
+  ```tsx
+  const { data, isPending } = useQuery({ queryKey: ['plans'], queryFn: () => gqlRequest<PlansData>(PLANS_QUERY) });
+  const qc = useQueryClient(); const notify = useNotify(); const confirm = useConfirm();
+  const remove = useMutation({
+    mutationFn: (id: string) => gqlRequest(DELETE_PLAN, { id }),
+    onSuccess: () => { notify.success('Modalidad eliminada'); qc.invalidateQueries({ queryKey: ['plans'] }); },
+    onError: (e) => notify.error(e instanceof GraphQLRequestError && e.code === 'constraint-violation'
+      ? 'No se puede eliminar: la Modalidad tiene Pagos' : 'No se pudo eliminar'),
+  });
+  // if (await confirm({ title: '¿Eliminar la Modalidad?', confirmText: 'Eliminar', danger: true })) remove.mutate(id);
+  ```
+  Put GraphQL documents as `const` strings next to the page (or `src/graphql/<entity>.ts` when shared)
+  with hand-written TypeScript result types. Show `<Loading />` while `isPending`.
+- Forms: a `Dialog` component per entity next to its page (`<Entity>Dialog.tsx`): local `useState` fields,
+  `touched` flag for validation messages, `useMutation` + `qc.invalidateQueries`, `key` on the dialog to reset state,
+  `fullScreen` on `xs`. A shared create/edit dialog is used from the list (create) and the detail page (edit).
+- Filtered lists: filters in `useState`, turned into a Hasura `where` by a pure, unit-tested helper next to the page
+  (e.g. `clientes/customers.ts` → `customerWhere`); query key `['customers', where]` with
+  `placeholderData: (prev) => prev` so the list doesn't flash while typing; mutations invalidate the prefix.
+  Text search = `_or` of `_ilike` with `%`/`_` escaped. Enum columns are GraphQL enums: pass the value as a string variable.
+- MUI 9 `Stack` has no system props: put `justifyContent`/`alignItems` inside `sx`.
+- PWA: hand-written service worker, no plugin. `frontend/pwa/` holds the manifest builder (`manifest.mjs`, colors
+  from `brand.ts`), the tested caching policy (`sw-policy.mjs`, `routeRequest` → `'cache' | 'network-only'`) and
+  `sw.template.js`; the `postbuild` script `scripts/build-pwa.mjs` writes `out/manifest.webmanifest` and `out/sw.js`
+  (policy inlined, precache list and cache name `xtreme-<hash of out/>`, all prefixed with `NEXT_PUBLIC_BASE_PATH`).
+  Only same-origin GETs under the basePath without `Authorization` are cached; Hasura/Hapi are never cached.
+  `components/pwa/PwaUpdater` registers the worker (production only) and shows "Hay una versión nueva" →
+  `SKIP_WAITING` + reload; `OfflineBanner` + `lib/connectivity.ts` show "Sin conexión…" (login refuses to start the
+  "Despertando el servidor…" retries while `navigator.onLine` is false). T12 adds `push` and `notificationclick`
+  handlers to `sw.template.js`. Changing the policy: edit `pwa/sw-policy.mjs` + its test.
+  Icons: `npm run icons` (in `frontend/`) crops `docs/marca/logo-original.png` (logo on yellow) around the logo
+  (sharp `trim`) into `public/icons/*.png` (any, maskable with the logo inside the 80% safe zone, apple-touch, favicons);
+  rerun it and commit the PNGs when the source changes. The top bar/menu/login logo is `public/logo-sin-fondo.png`
+  (copy of `docs/marca/logo-sin-fondo.png`, `components/layout/Logo.tsx`).
+- Theme: **dark only** (`palette.mode: 'dark'`). Background `#111111`, primary yellow `#F8F200` with black
+  `contrastText`, gray `#747476` as secondary; the hex values live only in `src/theme/brand.ts`, components use
+  palette tokens (`color="primary"`, `bgcolor: 'background.paper'`, `color: 'text.secondary'`). The yellow is never a
+  text color on a light background nor the color of an Estado de pago (use `success` / `warning` / `error` /
+  `text.secondary` for Al día / Por vencer / Vencido / Sin pagos). Mobile first: test at 390px wide; prefer
+  cards/stacked layouts on `xs` over wide tables.
+- Unit tests for pure logic go in `src/**/*.test.ts` (vitest, node env, no DOM). No E2E tests.

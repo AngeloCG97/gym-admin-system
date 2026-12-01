@@ -11,9 +11,11 @@ Proyecto de referencia (arquitectura, convenciones, despliegue): `/home/angelocg
   GraphQL en inglés; interfaz, rutas, mensajes y docs en español con los términos de `CONTEXT.md`.
 - Repo `AngeloCG97/gym-admin-system`; basePath de Pages `/gym-admin-system`; secretos de desarrollo con
   prefijo `xtreme-dev-…`.
-- Hasura: roles `admin` (todo) y `customer` (solo lo suyo: filas con `customer_id = X-Hasura-User-Id`,
+- Hasura: roles `administrator` (todo) y `customer` (solo lo suyo: filas con `customer_id = X-Hasura-User-Id`,
   más horarios y Clases, que son públicos para cualquier Cliente). `admin_user` y los hashes de
-  contraseña nunca se exponen a ningún rol.
+  contraseña nunca se exponen a ningún rol. **Nunca usar el rol `admin`**: en Hasura es el superusuario
+  integrado y un JWT con ese rol se salta todos los permisos (lo descubrió T01); el Administrador usa
+  `administrator`.
 - Fechas en `America/Costa_Rica`; "hoy" en SQL = `(now() AT TIME ZONE 'America/Costa_Rica')::date`.
   Montos `numeric(12,2)` en colones (₡), sin multimoneda.
 - Tema **solo oscuro**: fondo `#111111`, primario amarillo `#F8F200` con texto negro, gris `#747476`
@@ -64,24 +66,24 @@ Copiar la infraestructura de conkora sin su dominio: `package.json` raíz, `.nvm
 Hasura), `scripts/`, `backend/` (salud, login admin, admin inicial, `hasura.ts`, `wake`; sin uploads ni
 pedidos públicos), `frontend/` (login, AuthGuard, AppShell, feedback, PWA con su service worker, config,
 session, graphql, dates; sin Viajes/Ventas/etc.), `tests/` (helpers y pruebas de auth/permisos base).
-Migración inicial: `admin_user`. Rol JWT del admin: `admin`. Tema oscuro con los colores de la marca;
+Migración inicial: `admin_user`. Rol JWT del admin: `administrator` (no `admin`, ver Reglas). Tema oscuro con los colores de la marca;
 íconos PWA desde `docs/marca/logo-original.png` (fondo amarillo, también maskable) y logo de barra/login
 desde `docs/marca/logo-sin-fondo.png`; nombre de la app "Xtreme Center". Menú con secciones vacías
 (`ComingSoon`): Inicio, Clientes, Pagos, Modalidades, Rutinas, Clases, Horarios, Ingresos, Gimnasio.
 README, `CLAUDE.md`, `docs/agents/*` y `docs/despliegue.md` adaptados. `npm run check` y `npm test` en verde.
 
 ### T02 — Clientes (admin)
-Tabla `customer` + permisos `admin`. Hapi `POST /customers` (crea con Contraseña temporal generada,
+Tabla `customer` + permisos `administrator`. Hapi `POST /customers` (crea con Contraseña temporal generada,
 legible, p. ej. 6 caracteres sin ambiguos; la devuelve una sola vez) y
 `POST /customers/{id}/reset-access` (nueva Contraseña temporal + `must_change_password = true`), ambos
-solo con JWT de rol `admin`. Teléfono normalizado a 8 dígitos (acepta guiones/espacios), único con mensaje
+solo con JWT de rol `administrator`. Teléfono normalizado a 8 dígitos (acepta guiones/espacios), único con mensaje
 claro. UI: lista con búsqueda (nombre, teléfono, cédula), detalle, crear/editar (sin contraseña), diálogo
 que muestra la Contraseña temporal con botón "Copiar" y "Enviar por WhatsApp" (`wa.me/506<tel>`),
 "Restablecer acceso", borrar (solo sin Pagos: `constraint-violation`). `usual_plan_id` puede quedar
 para T04/T05 si aún no existe `plan`.
 
 ### T03 — Acceso del Cliente
-`POST /auth/login` acepta Administrador (usuario) o Cliente (teléfono normalizado); JWT con rol `admin`
+`POST /auth/login` acepta Administrador (usuario) o Cliente (teléfono normalizado); JWT con rol `administrator`
 o `customer` y `must_change_password` en la respuesta. `POST /auth/change-password` (ambos roles; mínimo
 6 caracteres, sin más reglas). Frontend: si `must_change_password`, pantalla obligatoria antes de todo;
 "Cambiar contraseña" en el menú de ambos roles; "¿Olvidaste tu contraseña?" abre WhatsApp al número de
@@ -89,7 +91,7 @@ o `customer` y `must_change_password` en la respuesta. `POST /auth/change-passwo
 ve rutas de admin (guardia por rol). Permisos `customer` sobre `customer` (solo su fila, sin `notes`).
 
 ### T04 — Modalidades
-Tabla `plan`, CRUD `admin`, select para `customer` (nombre, días, precio). Página `/modalidades/`.
+Tabla `plan`, CRUD `administrator`, select para `customer` (nombre, días, precio). Página `/modalidades/`.
 Borrar solo sin Pagos.
 
 ### T05 — Pagos y Vencimiento
