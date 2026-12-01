@@ -33,6 +33,7 @@ function buildServer(store: AdminUserStore) {
       jwt: { secret: JWT_SECRET, expiresInSeconds: 3600 },
     },
     adminUsers: store,
+    customers: { create: async () => null, resetAccess: async () => false },
   });
 }
 

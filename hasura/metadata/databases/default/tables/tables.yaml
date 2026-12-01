@@ -1,2 +1,3 @@
 - "!include public_admin_user.yaml"
 - "!include public_plan.yaml"
+- "!include public_customer.yaml"

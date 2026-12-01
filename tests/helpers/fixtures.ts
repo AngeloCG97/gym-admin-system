@@ -26,3 +26,25 @@ export async function insertPlan(
   );
   return plan!.id;
 }
+
+let customerPhoneSeq = 0;
+
+/**
+ * Inserts a Cliente (`customer`) with a dummy password hash and `must_change_password = true`.
+ * The default phone is different on every call (`70xxxxxx`), so a test can create several Clientes.
+ */
+export async function insertCustomer(
+  db: pg.PoolClient,
+  {
+    name = 'Cliente de prueba',
+    phone = `70${String(++customerPhoneSeq).padStart(6, '0')}`,
+    nationalId = null as string | null,
+    notes = null as string | null,
+  } = {},
+) {
+  const { rows: [customer] } = await db.query<{ id: string }>(
+    `INSERT INTO customer (name, phone, password_hash, national_id, notes) VALUES ($1, $2, 'x', $3, $4) RETURNING id`,
+    [name, phone, nationalId, notes],
+  );
+  return customer!.id;
+}

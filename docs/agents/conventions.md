@@ -19,8 +19,9 @@ hasura/
 backend/src/              Hapi on Node 24, TypeScript run directly by node (type stripping, no build)
   index.ts                boot: wait for Hasura, ensure initial Administrador, start
   server.ts               createServer(deps): registers route modules (tests use server.inject)
-  routes/*.ts             one module per feature, exports ServerRoute[] (health, auth)
+  routes/*.ts             one module per feature, exports ServerRoute[] (health, auth, customers)
   auth/                   tokens (roles, JWT claims, requireRole), passwords (bcrypt), admin-user store, initial admin
+  customers/              phone (normalizePhone: 8 digits), temporary-password, store (CustomerStore)
   hasura.ts               createHasuraAdminClient (admin secret; only Hapi has it), waitForHasura
 backend/test/*.test.ts    unit tests (vitest, server.inject, in-memory fakes)
 frontend/src/
@@ -31,7 +32,8 @@ frontend/src/
   components/layout/      AppShell, AuthGuard (+ useSession), navigation.ts (menu per role), PageHeader, Logo, ComingSoon
   components/pwa/         PwaUpdater (registers sw.js, "Hay una versión nueva"), OfflineBanner
   lib/                    config, session (JWT + role in localStorage), auth (login), graphql (gqlRequest),
-                          wake (cold start), connectivity, dates, money (formatColones)
+                          wake (cold start), connectivity, dates, money (formatColones, parseColones),
+                          api (apiPost: protected Hapi endpoints), phone (normalizePhone, formatPhone, whatsappUrl)
   theme/                  brand.ts (the only hex values), theme.ts (MUI theme, dark only), ThemeRegistry
 frontend/pwa/             manifest.mjs, sw-policy.mjs (+ test), sw.template.js
 frontend/scripts/         build-pwa.mjs (postbuild: out/sw.js + manifest), generate-icons.mjs (`npm run icons`)
@@ -40,7 +42,7 @@ tests/                    integration tests against the running stack
   helpers/hasura.ts       graphql(), asAdmin() (role administrator), asCustomer(id), asRoot() (admin secret, setup/cleanup only),
                           signTestJwt({ role, userId }), rootFieldNames(), typeNames()
   helpers/db.ts           withRollback(fn) — pg client inside a rolled-back transaction
-  helpers/fixtures.ts     insertAdminUser … (one builder per table, added by each task)
+  helpers/fixtures.ts     insertAdminUser, insertCustomer … (one builder per table, added by each task)
   hasura/permissions.test.ts   role permissions, one `describe` per table
   api/*.test.ts           Hapi endpoints end to end
   db/*.test.ts            SQL tables, views and functions
@@ -101,8 +103,10 @@ Both `npm run check` and `npm test` must pass before a task is done. The stack u
   `Role` in `tests/helpers/hasura.ts` (already there), a menu in `NAV_ITEMS_BY_ROLE`, and a separate layout
   (route group) with `<AuthGuard roles={['customer']}>` so a Cliente never renders an Administrador route.
 - Protected Hapi endpoints are `auth: false` in Hapi and call
-  `await requireRole(request.headers.authorization, deps.jwt.secret, [ADMIN_ROLE])` first (401 without/invalid
-  token, 403 for another role). Never trust ids from the payload over the token's `id`.
+  `await requireRole(request.headers.authorization as string | undefined, deps.jwt.secret, [ADMIN_ROLE])` first
+  (401 without/invalid token, 403 for another role). Never trust ids from the payload over the token's `id`.
+  Validate the payload/params with Joi *inside* the handler, after `requireRole` (Hapi's `validate` option runs
+  before the handler, so a request without a token would get 400 instead of 401): see `routes/customers.ts`.
 - `admin_user` (and later `customer.password_hash`) are never exposed to any role: no permission on
   `admin_user`; when `customer` gets permissions, list columns explicitly and leave out `password_hash`.
 
@@ -240,6 +244,13 @@ mutation in one transaction, so the function is all-or-nothing and needs no back
 - Hapi talks to Hasura with the admin secret via `createHasuraAdminClient` (`src/hasura.ts`); the browser never does.
 - Passwords: bcrypt via `auth/passwords.ts`; compare against `DUMMY_PASSWORD_HASH` when the user does not exist
   (same timing), and answer the same generic message for unknown user and wrong password.
+- Clientes and passwords: a Cliente is only created through Hapi (`POST /customers` → 201 `{ id, temporaryPassword }`;
+  `administrator` has no insert permission on `customer`), and `password_hash`/`must_change_password` only change
+  through Hapi (`POST /customers/{id}/reset-access` → `{ temporaryPassword }`; T03's change-password). The Contraseña
+  temporal (`customers/temporary-password.ts`: 6 chars from `23456789abcdefghjkmnpqrstuvwxyz`) is returned once and
+  only its hash is stored. Phones are normalized with `customers/phone.ts` (`normalizePhone` → 8 digits or `null`,
+  accepts dashes/spaces/`+506`); the frontend has the same rules in `src/lib/phone.ts`. A taken phone is 409
+  "Ya existe un Cliente con el teléfono 8888-8888" (`on_conflict` with no update columns returns `null`).
 - New env var: add to `src/config.ts`, `docker-compose.yml` (with a `xtreme-dev-…` dev default), `.env.example`,
   `render.yaml`, the table in `docs/despliegue.md`, and `tests/helpers/env.ts` if tests need it.
 - Unit test with `createServer({ config, ...fakes }).inject(...)` in `backend/test/`.
@@ -271,6 +282,12 @@ mutation in one transaction, so the function is all-or-nothing and needs no back
   ```
   Put GraphQL documents as `const` strings next to the page (or `src/graphql/<entity>.ts` when shared)
   with hand-written TypeScript result types. Show `<Loading />` while `isPending`.
+- Protected Hapi endpoints from the browser: `apiPost<T>(path, body, { onWaking })` (`src/lib/api.ts`) sends the JWT,
+  retries while Render wakes up (show "Despertando el servidor…" from `onWaking`), redirects to `/login/` on 401 and
+  throws `ApiError` with Hapi's Spanish message for other 4xx (show it with `notify.error(e.message)`).
+- Phones: `src/lib/phone.ts` — `normalizePhone` before saving, `formatPhone` (`8888-8888`) to show,
+  `whatsappUrl(phone, text?)` for `wa.me/506…` links. The Contraseña temporal is shown with
+  `clientes/TemporaryPasswordDialog.tsx` (Copiar + Enviar por WhatsApp).
 - Forms: a `Dialog` component per entity next to its page (`<Entity>Dialog.tsx`): local `useState` fields,
   `touched` flag for validation messages, `useMutation` + `qc.invalidateQueries`, `key` on the dialog to reset state,
   `fullScreen` on `xs`. A shared create/edit dialog is used from the list (create) and the detail page (edit).
