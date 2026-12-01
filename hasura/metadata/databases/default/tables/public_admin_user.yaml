@@ -1,0 +1,6 @@
+# Tracked so Hapi can query it with the admin secret.
+# Intentionally NO permissions: neither `admin` nor `customer` may ever see this table
+# (password hashes are never exposed to any role).
+table:
+  name: admin_user
+  schema: public

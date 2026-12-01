@@ -1,0 +1,21 @@
+{
+  "name": "gym-admin-system",
+  "private": true,
+  "description": "Sistema administrativo Xtreme Center. Orchestration scripts; each folder has its own package.json.",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "setup": "npm ci --prefix backend && npm ci --prefix frontend && npm ci --prefix tests",
+    "check": "npm run check:backend && npm run check:frontend && npm run typecheck --prefix tests",
+    "check:backend": "npm run lint --prefix backend && npm run typecheck --prefix backend",
+    "check:frontend": "npm run lint --prefix frontend && npm run typecheck --prefix frontend && npm run build --prefix frontend",
+    "test": "npm run test:unit && npm run test:integration",
+    "test:unit": "npm test --prefix backend && npm test --prefix frontend",
+    "test:integration": "scripts/test-integration.sh",
+    "stack:up": "docker compose up -d --build --wait",
+    "stack:down": "docker compose down",
+    "stack:reset": "docker compose down -v && docker compose up -d --build --wait",
+    "dev": "npm run dev --prefix frontend"
+  }
+}
