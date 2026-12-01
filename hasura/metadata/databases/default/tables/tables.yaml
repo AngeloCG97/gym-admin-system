@@ -1,3 +1,7 @@
 - "!include public_admin_user.yaml"
 - "!include public_plan.yaml"
 - "!include public_customer.yaml"
+- "!include public_routine.yaml"
+- "!include public_routine_day.yaml"
+- "!include public_routine_exercise.yaml"
+- "!include public_customer_visible_routine.yaml"

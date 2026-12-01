@@ -234,3 +234,264 @@ describe('customer', () => {
     expect(errorCode(result)).toBe('validation-failed');
   });
 });
+describe('routine, routine_day, routine_exercise, customer_visible_routine, assign_routine', () => {
+  const customers: string[] = [];
+  const templates: string[] = [];
+
+  async function createCustomer(phone: string) {
+    const result = await asRoot<{ insert_customer_one: { id: string } }>(
+      `mutation ($object: customer_insert_input!) { insert_customer_one(object: $object) { id } }`,
+      { object: { name: 'Rutinas', phone, password_hash: 'x' } },
+    );
+    if (result.errors) throw new Error(JSON.stringify(result.errors));
+    customers.push(result.data!.insert_customer_one.id);
+    return result.data!.insert_customer_one.id;
+  }
+
+  /** Plantilla with one Día and two Ejercicios, inserted as the Administrador (nested insert). */
+  async function createTemplate(name = `Plantilla ${Date.now()}`) {
+    const result = await asAdmin<{ insert_routine_one: { id: string; days: { id: string; exercises: { id: string }[] }[] } }>(
+      `mutation ($object: routine_insert_input!) {
+        insert_routine_one(object: $object) { id days { id exercises(order_by: { position: asc }) { id } } }
+      }`,
+      {
+        object: {
+          name,
+          notes: 'Objetivo',
+          days: {
+            data: [
+              {
+                name: 'Día 1 – Pecho',
+                position: 1,
+                exercises: {
+                  data: [
+                    { name: 'Press de banca', position: 1, sets: '4', reps: '10-12', load: '20 kg', rest: '90 s' },
+                    { name: 'Fondos', position: 2, sets: '3', reps: 'al fallo' },
+                  ],
+                },
+              },
+            ],
+          },
+        },
+      },
+    );
+    if (result.errors) throw new Error(JSON.stringify(result.errors));
+    templates.push(result.data!.insert_routine_one.id);
+    return result.data!.insert_routine_one;
+  }
+
+  const ASSIGN = `mutation ($customer_id: uuid!, $template_id: uuid, $name: String) {
+    assign_routine(args: { customer_id: $customer_id, template_id: $template_id, name: $name }) { id name archived_at }
+  }`;
+  async function assign(customerId: string, templateId: string | null = null, name: string | null = null) {
+    const result = await asAdmin<{ assign_routine: { id: string; name: string; archived_at: string | null }[] }>(ASSIGN, {
+      customer_id: customerId,
+      template_id: templateId,
+      name,
+    });
+    if (result.errors) throw new Error(JSON.stringify(result.errors));
+    return result.data!.assign_routine[0]!;
+  }
+
+  afterAll(async () => {
+    await asRoot(`mutation ($ids: [uuid!]!) { delete_customer(where: { id: { _in: $ids } }) { affected_rows } }`, {
+      ids: customers,
+    });
+    await asRoot(`mutation ($ids: [uuid!]!) { delete_routine(where: { id: { _in: $ids } }) { affected_rows } }`, {
+      ids: templates,
+    });
+  });
+
+  it('administrator can create, read, edit, reorder and delete a Plantilla with its Días and Ejercicios', async () => {
+    const template = await createTemplate();
+    const [first, second] = template.days[0]!.exercises;
+
+    const reordered = await asAdmin<{ update_routine_exercise_many: { affected_rows: number }[] }>(
+      `mutation ($updates: [routine_exercise_updates!]!) { update_routine_exercise_many(updates: $updates) { affected_rows } }`,
+      {
+        updates: [
+          { where: { id: { _eq: first!.id } }, _set: { position: 2 } },
+          { where: { id: { _eq: second!.id } }, _set: { position: 1 } },
+        ],
+      },
+    );
+    expect(reordered.errors).toBeUndefined();
+
+    const edited = await asAdmin(
+      `mutation ($id: uuid!, $day: uuid!) {
+        update_routine_by_pk(pk_columns: { id: $id }, _set: { name: "Fuerza", notes: "Nuevo objetivo" }) { id }
+        update_routine_day_by_pk(pk_columns: { id: $day }, _set: { name: "Día 1 – Pecho y tríceps" }) { id }
+        insert_routine_day_one(object: { routine_id: $id, name: "Día 2", position: 2 }) { id }
+      }`,
+      { id: template.id, day: template.days[0]!.id },
+    );
+    expect(edited.errors).toBeUndefined();
+
+    const read = await asAdmin<{ routine_by_pk: unknown }>(
+      `query ($id: uuid!) { routine_by_pk(id: $id) {
+        name notes customer_id archived_at
+        days(order_by: { position: asc }) { name exercises(order_by: { position: asc }) { name sets reps load rest notes } }
+      } }`,
+      { id: template.id },
+    );
+    expect(read.data!.routine_by_pk).toEqual({
+      name: 'Fuerza',
+      notes: 'Nuevo objetivo',
+      customer_id: null,
+      archived_at: null,
+      days: [
+        {
+          name: 'Día 1 – Pecho y tríceps',
+          exercises: [
+            { name: 'Fondos', sets: '3', reps: 'al fallo', load: null, rest: null, notes: null },
+            { name: 'Press de banca', sets: '4', reps: '10-12', load: '20 kg', rest: '90 s', notes: null },
+          ],
+        },
+        { name: 'Día 2', exercises: [] },
+      ],
+    });
+
+    const deleted = await asAdmin<{ delete_routine_exercise_by_pk: { id: string }; delete_routine_by_pk: { id: string } }>(
+      `mutation ($id: uuid!, $exercise: uuid!) {
+        delete_routine_exercise_by_pk(id: $exercise) { id }
+        delete_routine_by_pk(id: $id) { id }
+      }`,
+      { id: template.id, exercise: first!.id },
+    );
+    expect(deleted.errors).toBeUndefined();
+    expect(deleted.data!.delete_routine_by_pk).toEqual({ id: template.id });
+  });
+
+  it("administrator cannot set a routine's customer_id or archived_at directly", async () => {
+    const customerId = await createCustomer('79991001');
+    const insert = await asAdmin(
+      `mutation ($c: uuid!) { insert_routine_one(object: { name: "X", customer_id: $c }) { id } }`,
+      { c: customerId },
+    );
+    expect(errorCode(insert)).toBe('validation-failed');
+    const template = await createTemplate();
+    const update = await asAdmin(
+      `mutation ($id: uuid!) { update_routine_by_pk(pk_columns: { id: $id }, _set: { archived_at: "2026-01-01T00:00:00Z" }) { id } }`,
+      { id: template.id },
+    );
+    expect(errorCode(update)).toBe('validation-failed');
+  });
+
+  it('administrator assigns a Rutina: copy of the Plantilla, previous one archived and read-only', async () => {
+    const customerId = await createCustomer('79991002');
+    const template = await createTemplate('Hipertrofia');
+    const first = await assign(customerId, template.id);
+    expect(first).toMatchObject({ name: 'Hipertrofia', archived_at: null });
+    const second = await assign(customerId, null, 'Vacía');
+    expect(second).toMatchObject({ name: 'Vacía', archived_at: null });
+
+    const list = await asAdmin<{ routine: { id: string; archived_at: string | null; days: { exercises: unknown[] }[] }[] }>(
+      `query ($c: uuid!) { routine(where: { customer_id: { _eq: $c } }, order_by: { created_at: asc }) {
+        id archived_at days { exercises { name } }
+      } }`,
+      { c: customerId },
+    );
+    expect(list.data!.routine.map((r) => r.id)).toEqual([first.id, second.id]);
+    expect(list.data!.routine[0]!.archived_at).not.toBeNull();
+    expect(list.data!.routine[0]!.days[0]!.exercises).toHaveLength(2);
+
+    // The historial is read-only: updates match no row, inserts fail the check.
+    const update = await asAdmin<{ update_routine_by_pk: unknown }>(
+      `mutation ($id: uuid!) { update_routine_by_pk(pk_columns: { id: $id }, _set: { name: "Cambio" }) { id } }`,
+      { id: first.id },
+    );
+    expect(update.data!.update_routine_by_pk).toBeNull();
+    const insertDay = await asAdmin(
+      `mutation ($id: uuid!) { insert_routine_day_one(object: { routine_id: $id, name: "Día 9" }) { id } }`,
+      { id: first.id },
+    );
+    expect(errorCode(insertDay)).toBe('permission-error');
+
+    // The active one is editable.
+    const insertActive = await asAdmin(
+      `mutation ($id: uuid!) { insert_routine_day_one(object: { routine_id: $id, name: "Día 1" }) { id } }`,
+      { id: second.id },
+    );
+    expect(insertActive.errors).toBeUndefined();
+  });
+
+  it('assign_routine returns data-exception with a Spanish message for an unknown Cliente', async () => {
+    const result = await asAdmin(ASSIGN, { customer_id: crypto.randomUUID(), template_id: null, name: null });
+    expect(errorCode(result)).toBe('data-exception');
+    expect(result.errors![0]!.message).toContain('El Cliente no existe');
+  });
+
+  it('assign_routine requires a JWT', async () => {
+    const result = await graphql(ASSIGN, { auth: { none: true }, variables: { customer_id: crypto.randomUUID() } });
+    expect(errorCode(result)).toBe('invalid-headers');
+  });
+
+  it('customer_visible_routine is read-only', async () => {
+    const mutations = await rootFieldNames(await signTestJwt(), 'mutationType');
+    expect(mutations).toEqual(expect.arrayContaining(['assign_routine', 'insert_routine_one', 'update_routine_day_many']));
+    expect(mutations).not.toEqual(expect.arrayContaining([expect.stringMatching(/customer_visible_routine/)]));
+    const read = await asAdmin('{ customer_visible_routine_aggregate { aggregate { count } } }');
+    expect(read.errors).toBeUndefined();
+  });
+
+  it('customer sees only their active Rutina and the 2 previous ones, with Días and Ejercicios', async () => {
+    const customerId = await createCustomer('79991003');
+    const otherId = await createCustomer('79991004');
+    const template = await createTemplate();
+    const ids: string[] = [];
+    for (const name of ['R1', 'R2', 'R3']) ids.push((await assign(customerId, null, name)).id);
+    ids.push((await assign(customerId, template.id, 'R4')).id);
+    const otherRoutine = await assign(otherId, template.id);
+
+    const read = await asCustomer<{
+      routine: { id: string; name: string; customer_visible: { rank: number }; days: { exercises: { name: string }[] }[] }[];
+      routine_day: { id: string }[];
+      routine_exercise: { id: string }[];
+    }>(
+      customerId,
+      `{
+        routine(order_by: { customer_visible: { rank: asc } }) {
+          id name customer_visible { rank } days { exercises(order_by: { position: asc }) { name } }
+        }
+        routine_day { id }
+        routine_exercise { id }
+      }`,
+    );
+    expect(read.errors).toBeUndefined();
+    expect(read.data!.routine.map((r) => [r.name, r.customer_visible.rank])).toEqual([
+      ['R4', 1],
+      ['R3', 2],
+      ['R2', 3],
+    ]);
+    expect(read.data!.routine[0]!.days[0]!.exercises.map((e) => e.name)).toEqual(['Press de banca', 'Fondos']);
+    // Only the Días/Ejercicios of their visible Rutinas (not the Plantilla's, nor the other Cliente's).
+    expect(read.data!.routine_day).toHaveLength(1);
+    expect(read.data!.routine_exercise).toHaveLength(2);
+
+    const byId = await asCustomer<{ r1: unknown; other: unknown; template: unknown }>(
+      customerId,
+      `query ($r1: uuid!, $other: uuid!, $template: uuid!) {
+        r1: routine_by_pk(id: $r1) { id }
+        other: routine_by_pk(id: $other) { id }
+        template: routine_by_pk(id: $template) { id }
+      }`,
+      { r1: ids[0], other: otherRoutine.id, template: template.id },
+    );
+    expect(byId.data).toEqual({ r1: null, other: null, template: null });
+
+    const view = await asCustomer<{ customer_visible_routine: { customer_id: string }[] }>(
+      customerId,
+      '{ customer_visible_routine { customer_id rank } }',
+    );
+    expect(view.data!.customer_visible_routine).toHaveLength(3);
+    expect(new Set(view.data!.customer_visible_routine.map((v) => v.customer_id))).toEqual(new Set([customerId]));
+  });
+
+  it('customer cannot change Rutinas nor call assign_routine', async () => {
+    const token = await signTestJwt({ role: 'customer', userId: crypto.randomUUID() });
+    expect(await rootFieldNames(token, 'mutationType')).not.toEqual(
+      expect.arrayContaining([expect.stringMatching(/routine/)]),
+    );
+    expect(errorCode(await asCustomer(crypto.randomUUID(), '{ routine_day { created_at } }'))).toBe('validation-failed');
+  });
+});

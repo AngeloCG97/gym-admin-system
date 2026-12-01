@@ -1,0 +1,39 @@
+# Día de rutina of a Rutina or Plantilla, ordered by `position`. Only editable while its Rutina is not archived.
+table:
+  name: routine_day
+  schema: public
+object_relationships:
+  - name: routine
+    using:
+      foreign_key_constraint_on: routine_id
+array_relationships:
+  - name: exercises
+    using:
+      foreign_key_constraint_on:
+        column: routine_day_id
+        table: { name: routine_exercise, schema: public }
+select_permissions:
+  - role: administrator
+    permission:
+      columns: [id, routine_id, position, name, created_at]
+      filter: {}
+      allow_aggregations: true
+  - role: customer
+    permission:
+      columns: [id, routine_id, position, name]
+      filter: { routine: { customer_visible: { customer_id: { _eq: X-Hasura-User-Id } } } }
+insert_permissions:
+  - role: administrator
+    permission:
+      check: { routine: { archived_at: { _is_null: true } } }
+      columns: [routine_id, position, name]
+update_permissions:
+  - role: administrator
+    permission:
+      filter: { routine: { archived_at: { _is_null: true } } }
+      check: {}
+      columns: [position, name]
+delete_permissions:
+  - role: administrator
+    permission:
+      filter: { routine: { archived_at: { _is_null: true } } }
