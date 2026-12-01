@@ -5,6 +5,7 @@ import Box from '@mui/material/Box';
 import AlertTitle from '@mui/material/AlertTitle';
 import Button from '@mui/material/Button';
 import CircularProgress from '@mui/material/CircularProgress';
+import Link from '@mui/material/Link';
 import LinearProgress from '@mui/material/LinearProgress';
 import Paper from '@mui/material/Paper';
 import Stack from '@mui/material/Stack';
@@ -15,7 +16,8 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { Logo } from '@/components/layout/Logo';
 import { LoginError, login } from '@/lib/auth';
 import { config } from '@/lib/config';
-import { getSession } from '@/lib/session';
+import { fetchGymWhatsapp, forgotPasswordUrl } from '@/lib/gym-contact';
+import { getSession, HOME_BY_ROLE } from '@/lib/session';
 import { wakeServer } from '@/lib/wake';
 
 /**
@@ -31,10 +33,21 @@ export default function LoginPage() {
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [slow, setSlow] = useState(false);
+  // WhatsApp of the Gimnasio (gym_settings); null hides "¿Olvidaste tu contraseña?".
+  const [gymWhatsapp, setGymWhatsapp] = useState<string | null>(null);
 
   useEffect(() => {
-    if (getSession()) router.replace('/');
-    else wakeServer(config.apiUrl);
+    const session = getSession();
+    if (session) {
+      router.replace(HOME_BY_ROLE[session.role]);
+      return;
+    }
+    wakeServer(config.apiUrl);
+    let active = true;
+    fetchGymWhatsapp().then((whatsapp) => active && setGymWhatsapp(whatsapp));
+    return () => {
+      active = false;
+    };
   }, [router]);
 
   const onSubmit = async (event: FormEvent) => {
@@ -48,8 +61,9 @@ export default function LoginPage() {
     setSubmitting(true);
     const slowTimer = setTimeout(() => navigator.onLine && setSlow(true), SLOW_LOGIN_MS);
     try {
-      await login(username.trim(), password, { onWaking: () => navigator.onLine && setSlow(true) });
-      router.replace('/');
+      const session = await login(username.trim(), password, { onWaking: () => navigator.onLine && setSlow(true) });
+      // With a Contraseña temporal, the start page's AuthGuard shows the mandatory password screen first.
+      router.replace(HOME_BY_ROLE[session.role]);
     } catch (err) {
       setError(err instanceof LoginError ? err.message : 'Ocurrió un error inesperado.');
       setSubmitting(false);
@@ -80,7 +94,7 @@ export default function LoginPage() {
               </Alert>
             )}
             <TextField
-              label="Usuario"
+              label="Usuario o teléfono"
               name="username"
               autoComplete="username"
               autoCapitalize="none"
@@ -107,6 +121,18 @@ export default function LoginPage() {
             >
               {slow ? 'Despertando el servidor…' : submitting ? 'Entrando…' : 'Entrar'}
             </Button>
+            {gymWhatsapp && (
+              <Link
+                href={forgotPasswordUrl(gymWhatsapp, username)}
+                target="_blank"
+                rel="noopener noreferrer"
+                align="center"
+                variant="body2"
+                color="text.secondary"
+              >
+                ¿Olvidaste tu contraseña? Escríbenos por WhatsApp
+              </Link>
+            )}
           </Stack>
         </Box>
       </Paper>

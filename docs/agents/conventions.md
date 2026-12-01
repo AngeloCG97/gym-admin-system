@@ -19,21 +19,26 @@ hasura/
 backend/src/              Hapi on Node 24, TypeScript run directly by node (type stripping, no build)
   index.ts                boot: wait for Hasura, ensure initial Administrador, start
   server.ts               createServer(deps): registers route modules (tests use server.inject)
-  routes/*.ts             one module per feature, exports ServerRoute[] (health, auth, customers)
-  auth/                   tokens (roles, JWT claims, requireRole), passwords (bcrypt), admin-user store, initial admin
+  routes/*.ts             one module per feature, exports ServerRoute[] (health, auth, public, customers)
+  auth/                   tokens (roles, JWT claims, requireRole), passwords (bcrypt), accounts (AccountStore: login and
+                          password change of both roles), admin-user store, initial admin
   customers/              phone (normalizePhone: 8 digits), temporary-password, store (CustomerStore)
+  gym/                    contact (GymContactStore: the Gimnasio's WhatsApp for the public login page)
   hasura.ts               createHasuraAdminClient (admin secret; only Hapi has it), waitForHasura
-backend/test/*.test.ts    unit tests (vitest, server.inject, in-memory fakes)
+backend/test/*.test.ts    unit tests (vitest, server.inject); fakes.ts: buildTestServer(deps), memoryAccounts
 frontend/src/
   app/login/page.tsx      public
   app/(app)/layout.tsx    AuthGuard roles=['administrator'] + AppShell: the Administrador's pages
+  app/cliente/layout.tsx  AuthGuard roles=['customer'] + AppShell: the Cliente's pages, all under /cliente/
+  components/account/     ChangePasswordForm, ChangePasswordPage (menu of both roles), ForcedPasswordChange
   app/(app)/<seccion>/page.tsx
   components/feedback/    FeedbackProvider (useNotify, useConfirm), Loading
   components/layout/      AppShell, AuthGuard (+ useSession), navigation.ts (menu per role), PageHeader, Logo, ComingSoon
   components/pwa/         PwaUpdater (registers sw.js, "Hay una versión nueva"), OfflineBanner
   lib/                    config, session (JWT + role in localStorage), auth (login), graphql (gqlRequest),
                           wake (cold start), connectivity, dates, money (formatColones, parseColones),
-                          api (apiPost: protected Hapi endpoints), phone (normalizePhone, formatPhone, whatsappUrl)
+                          api (apiPost: protected Hapi endpoints), phone (normalizePhone, formatPhone, whatsappUrl),
+                          password (passwordErrors, changePassword), gym-contact (fetchGymWhatsapp, forgotPasswordUrl)
   theme/                  brand.ts (the only hex values), theme.ts (MUI theme, dark only), ThemeRegistry
 frontend/pwa/             manifest.mjs, sw-policy.mjs (+ test), sw.template.js
 frontend/scripts/         build-pwa.mjs (postbuild: out/sw.js + manifest), generate-icons.mjs (`npm run icons`)
@@ -91,23 +96,32 @@ Both `npm run check` and `npm test` must pass before a task is done. The stack u
 
 ## Roles and authentication
 
-- Hapi issues one JWT per login (`POST /auth/login` → `{ token, expiresAt, role }`) with exactly one Hasura role
-  (`backend/src/auth/tokens.ts` → `ROLES`):
+- Hapi issues one JWT per login (`POST /auth/login { username, password }` →
+  `{ token, expiresAt, role, mustChangePassword }`) with exactly one Hasura role (`backend/src/auth/tokens.ts` → `ROLES`).
+  `username` is the Administrador's username or, if no Administrador has it, a Cliente's phone in any format
+  `normalizePhone` accepts. Same message ("Usuario o contraseña incorrectos") and one bcrypt comparison in every case.
   - `administrator`: the Administrador (`admin_user.id` as `X-Hasura-User-Id`). Full CRUD on everything it needs.
-  - `customer` (from T03): a Cliente (`customer.id` as `X-Hasura-User-Id`). Only their own rows, plus the
+  - `customer`: a Cliente (`customer.id` as `X-Hasura-User-Id`). Only their own rows, plus the
     public schedule (horarios, Clases).
 - **Never use the role `admin`.** It is Hasura's built-in superuser role: a JWT with it skips every permission
   (it would read `admin_user` and the password hashes). `backend/test/auth.test.ts` and
   `tests/hasura/permissions.test.ts` guard this.
-- Adding `customer` (T03): add it to `ROLES` in `backend/src/auth/tokens.ts`, `frontend/src/lib/session.ts`,
-  `Role` in `tests/helpers/hasura.ts` (already there), a menu in `NAV_ITEMS_BY_ROLE`, and a separate layout
-  (route group) with `<AuthGuard roles={['customer']}>` so a Cliente never renders an Administrador route.
+- Each role has its own layout, menu (`NAV_ITEMS_BY_ROLE`) and start page (`HOME_BY_ROLE` in `lib/session.ts`):
+  the Administrador's pages are in `src/app/(app)/` (`/`, `/clientes/`…), the Cliente's in `src/app/cliente/`
+  (`/cliente/`, `/cliente/cambiar-contrasena/`; T11 adds its sections there and to `CUSTOMER_NAV_ITEMS`).
+  `AuthGuard` sends a session of another role to its own start page, so neither role renders the other's routes.
+- `POST /auth/change-password { currentPassword, newPassword }` (both roles; new ≥ 6 characters, nothing else) →
+  `{ mustChangePassword: false }`; a wrong current password is 400 (not 401, which would log the user out). For a
+  Cliente it also sets `must_change_password = false`. While the session has `mustChangePassword`, `AuthGuard`
+  renders only `ForcedPasswordChange` (no menu) and updates the stored session when it succeeds.
+- Public (no JWT) `GET /public/gym-contact` → `{ whatsapp }` (`gym_settings.whatsapp`, or `null` when not set or
+  the table does not exist): the login's "¿Olvidaste tu contraseña?" WhatsApp link, hidden when `null`.
 - Protected Hapi endpoints are `auth: false` in Hapi and call
   `await requireRole(request.headers.authorization as string | undefined, deps.jwt.secret, [ADMIN_ROLE])` first
   (401 without/invalid token, 403 for another role). Never trust ids from the payload over the token's `id`.
   Validate the payload/params with Joi *inside* the handler, after `requireRole` (Hapi's `validate` option runs
   before the handler, so a request without a token would get 400 instead of 401): see `routes/customers.ts`.
-- `admin_user` (and later `customer.password_hash`) are never exposed to any role: no permission on
+- `admin_user` and `customer.password_hash` are never exposed to any role: no permission on
   `admin_user`; when `customer` gets permissions, list columns explicitly and leave out `password_hash`.
 
 ## Adding a table (migration + metadata + permissions)
@@ -246,14 +260,15 @@ mutation in one transaction, so the function is all-or-nothing and needs no back
   (same timing), and answer the same generic message for unknown user and wrong password.
 - Clientes and passwords: a Cliente is only created through Hapi (`POST /customers` → 201 `{ id, temporaryPassword }`;
   `administrator` has no insert permission on `customer`), and `password_hash`/`must_change_password` only change
-  through Hapi (`POST /customers/{id}/reset-access` → `{ temporaryPassword }`; T03's change-password). The Contraseña
+  through Hapi (`POST /customers/{id}/reset-access` → `{ temporaryPassword }`; `POST /auth/change-password`). The Contraseña
   temporal (`customers/temporary-password.ts`: 6 chars from `23456789abcdefghjkmnpqrstuvwxyz`) is returned once and
   only its hash is stored. Phones are normalized with `customers/phone.ts` (`normalizePhone` → 8 digits or `null`,
   accepts dashes/spaces/`+506`); the frontend has the same rules in `src/lib/phone.ts`. A taken phone is 409
   "Ya existe un Cliente con el teléfono 8888-8888" (`on_conflict` with no update columns returns `null`).
 - New env var: add to `src/config.ts`, `docker-compose.yml` (with a `xtreme-dev-…` dev default), `.env.example`,
   `render.yaml`, the table in `docs/despliegue.md`, and `tests/helpers/env.ts` if tests need it.
-- Unit test with `createServer({ config, ...fakes }).inject(...)` in `backend/test/`.
+- Unit test with `buildTestServer({ ...fakes }).inject(...)` (`backend/test/fakes.ts`: harmless defaults for every
+  dependency, so a new dependency of `createServer` only needs a default there) in `backend/test/`.
 
 ## Frontend
 
