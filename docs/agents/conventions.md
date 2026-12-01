@@ -31,7 +31,7 @@ frontend/src/
   components/layout/      AppShell, AuthGuard (+ useSession), navigation.ts (menu per role), PageHeader, Logo, ComingSoon
   components/pwa/         PwaUpdater (registers sw.js, "Hay una versión nueva"), OfflineBanner
   lib/                    config, session (JWT + role in localStorage), auth (login), graphql (gqlRequest),
-                          wake (cold start), connectivity, dates
+                          wake (cold start), connectivity, dates, money (formatColones)
   theme/                  brand.ts (the only hex values), theme.ts (MUI theme, dark only), ThemeRegistry
 frontend/pwa/             manifest.mjs, sw-policy.mjs (+ test), sw.template.js
 frontend/scripts/         build-pwa.mjs (postbuild: out/sw.js + manifest), generate-icons.mjs (`npm run icons`)
@@ -163,8 +163,12 @@ Hasura answers auth/permission errors with HTTP 200 + `errors[].extensions.code`
 - Frontend: `src/lib/dates.ts` (`formatDate`, `formatDateRange`, `todayIso`), never `new Date(iso)` for a
   `date` column. `todayIso()` is the browser's local date (the Administrador is in Costa Rica).
 - Money: `numeric(12,2)` in colones, no multi-currency, no conversions. Round in SQL (`round(x, 2)`) and use
-  `COALESCE(sum(...), 0)` so empty aggregates are `0`, never null. Display with a single formatter in
-  `src/lib/money.ts` (₡, created by the first task that shows an amount, with unit tests); never format inline.
+  `COALESCE(sum(...), 0)` so empty aggregates are `0`, never null. Display only with
+  `formatColones(amount)` from `src/lib/money.ts` (+ `money.test.ts`); never format inline. Costa Rica's format:
+  `₡`, thousands separated by a non-breaking space (U+00A0), decimal comma, no decimals when they are ,00
+  (`₡20 000`, `₡1 500,50`, `-₡2 500`). Tests comparing formatted text must use ` `, not a plain space.
+  Amount inputs (Precio, monto del Pago): `parseColones(text)` from the same file accepts `20000`, `20 000`,
+  `20.000`, `₡1 500,50`, `1500.5` and returns `null` for anything else (negative, >2 decimals).
 
 ## Adding a multi-step write (Hasura-tracked mutation function)
 
