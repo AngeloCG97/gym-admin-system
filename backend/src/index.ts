@@ -1,6 +1,7 @@
 import { hasuraAdminUserStore } from './auth/admin-users.ts';
 import { ensureInitialAdmin } from './auth/initial-admin.ts';
 import { loadConfig } from './config.ts';
+import { hasuraCustomerStore } from './customers/store.ts';
 import { createHasuraAdminClient, waitForHasura } from './hasura.ts';
 import { createServer } from './server.ts';
 
@@ -8,11 +9,12 @@ async function main(): Promise<void> {
   const config = loadConfig();
   const hasura = createHasuraAdminClient(config.hasura);
   const adminUsers = hasuraAdminUserStore(hasura);
+  const customers = hasuraCustomerStore(hasura);
 
   await waitForHasura(config.hasura.graphqlUrl);
   await ensureInitialAdmin(adminUsers, config.initialAdmin, console.log);
 
-  const server = createServer({ config, adminUsers });
+  const server = createServer({ config, adminUsers, customers });
   await server.start();
   console.log(`API listening on ${server.info.uri}`);
 
