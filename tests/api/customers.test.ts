@@ -64,6 +64,33 @@ describe('POST /customers', () => {
     const response = await post('/customers', { name: 'Sin sesión', phone: '79991002' }, null);
     expect(response.status).toBe(401);
   });
+
+  it('stores the Modalidad habitual, and answers 400 for an unknown one', async () => {
+    const plan = await asRoot<{ insert_plan_one: { id: string } }>(
+      `mutation ($name: String!) { insert_plan_one(object: { name: $name, days: 30, price: 20000 }) { id } }`,
+      { name: `Mensual API ${Date.now()}` },
+    );
+    const planId = plan.data!.insert_plan_one.id;
+    const ids: string[] = [];
+    try {
+      const response = await post('/customers', { name: 'Con Modalidad', phone: '79991003', usualPlanId: planId });
+      expect(response.status).toBe(201);
+      const { id } = (await response.json()) as { id: string };
+      ids.push(id);
+      const stored = await asRoot<{ customer_by_pk: { usual_plan_id: string } }>(
+        `query ($id: uuid!) { customer_by_pk(id: $id) { usual_plan_id } }`,
+        { id },
+      );
+      expect(stored.data!.customer_by_pk.usual_plan_id).toBe(planId);
+
+      const unknown = await post('/customers', { name: 'Sin Modalidad', phone: '79991004', usualPlanId: crypto.randomUUID() });
+      expect(unknown.status).toBe(400);
+      expect(((await unknown.json()) as { message: string }).message).toBe('La Modalidad habitual no existe');
+    } finally {
+      await asRoot(`mutation ($ids: [uuid!]!) { delete_customer(where: { id: { _in: $ids } }) { affected_rows } }`, { ids });
+      await asRoot(`mutation ($id: uuid!) { delete_plan_by_pk(id: $id) { id } }`, { id: planId });
+    }
+  });
 });
 
 describe('POST /customers/{id}/reset-access', () => {

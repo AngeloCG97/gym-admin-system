@@ -4,7 +4,7 @@ import Joi from 'joi';
 import { hashPassword } from '../auth/passwords.ts';
 import { ADMIN_ROLE, requireRole } from '../auth/tokens.ts';
 import { formatPhone, normalizePhone } from '../customers/phone.ts';
-import type { CustomerStore, NewCustomer } from '../customers/store.ts';
+import { UnknownPlanError, type CustomerStore, type NewCustomer } from '../customers/store.ts';
 import { generateTemporaryPassword } from '../customers/temporary-password.ts';
 
 /**
@@ -23,6 +23,7 @@ export interface CreateCustomerPayload {
   emergencyContactName?: string | null;
   emergencyContactPhone?: string | null;
   notes?: string | null;
+  usualPlanId?: string | null;
 }
 
 /** Optional text: blank or missing → null. */
@@ -45,6 +46,7 @@ const createCustomerSchema = Joi.object<CreateCustomerPayload>({
   emergencyContactName: optionalText(200, 'El contacto de emergencia no es válido'),
   emergencyContactPhone: optionalText(40, 'El teléfono del contacto de emergencia no es válido'),
   notes: optionalText(2000, 'Las notas son demasiado largas'),
+  usualPlanId: Joi.string().guid().allow('', null).empty('').default(null).error(new Error('La Modalidad habitual no es válida')),
 });
 
 const customerIdSchema = Joi.string().guid().required();
@@ -79,6 +81,7 @@ export function toNewCustomer(raw: unknown): NewCustomer {
     emergencyContactName: payload.emergencyContactName ?? null,
     emergencyContactPhone,
     notes: payload.notes ?? null,
+    usualPlanId: payload.usualPlanId ?? null,
   };
 }
 
@@ -96,7 +99,13 @@ export function customerRoutes(deps: { customers: CustomerStore; jwt: { secret: 
         await requireRole(request.headers.authorization as string | undefined, deps.jwt.secret, [ADMIN_ROLE]);
         const customer = toNewCustomer(request.payload);
         const temporaryPassword = generateTemporaryPassword();
-        const created = await deps.customers.create(customer, await hashPassword(temporaryPassword));
+        let created: { id: string } | null;
+        try {
+          created = await deps.customers.create(customer, await hashPassword(temporaryPassword));
+        } catch (error) {
+          if (error instanceof UnknownPlanError) throw Boom.badRequest(error.message);
+          throw error;
+        }
         if (!created) throw Boom.conflict(duplicatePhoneMessage(customer.phone));
         return h.response({ id: created.id, temporaryPassword }).code(201);
       },

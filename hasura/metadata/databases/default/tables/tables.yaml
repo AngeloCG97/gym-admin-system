@@ -1,3 +1,5 @@
 - "!include public_admin_user.yaml"
 - "!include public_plan.yaml"
 - "!include public_customer.yaml"
+- "!include public_payment.yaml"
+- "!include public_customer_payment_status.yaml"

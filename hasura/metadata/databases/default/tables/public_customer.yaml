@@ -1,10 +1,30 @@
 # Cliente. Created only through Hapi (POST /customers generates the Contraseña temporal), so
 # `administrator` has no insert permission. `password_hash` is never listed for any role;
 # `must_change_password` is only changed by Hapi (POST /customers/{id}/reset-access; T03's change-password).
-# T03 adds the `customer` role (its own row, without `notes`); T05 adds `usual_plan_id`.
+# T03 adds the `customer` role (its own row, without `notes`); T05 added `usual_plan_id` (Modalidad habitual) and the relationships.
 table:
   name: customer
   schema: public
+object_relationships:
+  - name: usual_plan
+    using:
+      foreign_key_constraint_on: usual_plan_id
+  - name: payment_status
+    using:
+      manual_configuration:
+        remote_table:
+          name: customer_payment_status
+          schema: public
+        column_mapping:
+          id: customer_id
+array_relationships:
+  - name: payments
+    using:
+      foreign_key_constraint_on:
+        column: customer_id
+        table:
+          name: payment
+          schema: public
 select_permissions:
   - role: administrator
     permission:
@@ -19,6 +39,7 @@ select_permissions:
         - emergency_contact_phone
         - notes
         - created_at
+        - usual_plan_id
       filter: {}
       allow_aggregations: true
 update_permissions:
@@ -32,6 +53,7 @@ update_permissions:
         - emergency_contact_name
         - emergency_contact_phone
         - notes
+        - usual_plan_id
       filter: {}
       check: {}
 delete_permissions:
