@@ -1,0 +1,29 @@
+# Modalidad. CRUD for the Administrador; a Cliente (`customer`) reads every Modalidad (no created_at).
+table:
+  name: plan
+  schema: public
+select_permissions:
+  - role: administrator
+    permission:
+      columns: [id, name, days, price, created_at]
+      filter: {}
+      allow_aggregations: true
+  - role: customer
+    permission:
+      columns: [id, name, days, price]
+      filter: {}
+insert_permissions:
+  - role: administrator
+    permission:
+      check: {}
+      columns: [name, days, price]
+update_permissions:
+  - role: administrator
+    permission:
+      filter: {}
+      check: {}
+      columns: [name, days, price]
+delete_permissions:
+  - role: administrator
+    permission:
+      filter: {}
