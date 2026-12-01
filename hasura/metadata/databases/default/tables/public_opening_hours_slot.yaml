@@ -1,0 +1,11 @@
+# Always-empty view: return type of the functions opening_hours_on / opening_hours_between.
+table: { name: opening_hours_slot, schema: public }
+select_permissions:
+  - role: administrator
+    permission:
+      columns: [day, weekday, opens_at, closes_at, special_day_id, special_day_name, is_closed]
+      filter: {}
+  - role: customer
+    permission:
+      columns: [day, weekday, opens_at, closes_at, special_day_id, special_day_name, is_closed]
+      filter: {}

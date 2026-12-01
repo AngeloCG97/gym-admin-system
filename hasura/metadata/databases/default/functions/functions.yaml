@@ -1,1 +1,10 @@
-[]
+- function: { name: opening_hours_between, schema: public }
+  configuration: { exposed_as: query }
+  permissions:
+    - role: administrator
+    - role: customer
+- function: { name: opening_hours_on, schema: public }
+  configuration: { exposed_as: query }
+  permissions:
+    - role: administrator
+    - role: customer
