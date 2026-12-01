@@ -31,9 +31,12 @@ frontend/src/
   components/feedback/    FeedbackProvider (useNotify, useConfirm), Loading
   components/layout/      AppShell, AuthGuard (+ useSession), navigation.ts (menu per role), PageHeader, Logo, ComingSoon
   components/pwa/         PwaUpdater (registers sw.js, "Hay una versión nueva"), OfflineBanner
+  components/payments/    RegisterPaymentDialog ("Registrar Pago"), PaymentStatusChip (Estado de pago)
+  graphql/                GraphQL documents shared by several pages (payments.ts)
   lib/                    config, session (JWT + role in localStorage), auth (login), graphql (gqlRequest),
                           wake (cold start), connectivity, dates, money (formatColones, parseColones),
-                          api (apiPost: protected Hapi endpoints), phone (normalizePhone, formatPhone, whatsappUrl)
+                          api (apiPost: protected Hapi endpoints), phone (normalizePhone, formatPhone, whatsappUrl),
+                          payments (Estado de pago texts/colors, Vencimiento preview)
   theme/                  brand.ts (the only hex values), theme.ts (MUI theme, dark only), ThemeRegistry
 frontend/pwa/             manifest.mjs, sw-policy.mjs (+ test), sw.template.js
 frontend/scripts/         build-pwa.mjs (postbuild: out/sw.js + manifest), generate-icons.mjs (`npm run icons`)
@@ -204,6 +207,24 @@ mutation in one transaction, so the function is all-or-nothing and needs no back
 6. Tests: `tests/db/<name>.test.ts` (logic, `withRollback`; concurrency with two `pg.Client`s on committed rows cleaned up in
    `afterAll`) and a case in `tests/hasura/permissions.test.ts` (administrator can call it, error code/message, no JWT rejected,
    `customer` cannot see it).
+7. Naming: Hasura reserves `insert_/update_/delete_<table>` as root fields even when no role can use them, so a function
+   named `delete_payment` makes the metadata inconsistent. Use another verb (`remove_payment`).
+
+### Pagos (T05)
+
+- `payment` has **no** insert/update/delete permission for any role. Write only through `register_payment(customer_id,
+  plan_id, paid_on?, amount?)` (NULL `paid_on` = today in Costa Rica, NULL `amount` = the Modalidad's price; copies
+  `days`) and `remove_payment(payment_id)`. Both take `lock_payment_chain(customer_id)` (advisory lock per Cliente) and
+  call `recalculate_payment_chain(customer_id)`, which recomputes `starts_on`/`due_on` of **all** the Cliente's Pagos
+  in order `(paid_on, created_at, id)`. So a Pago with an earlier Fecha de pago is inserted in its place in the chain and
+  the later ones move. Any new function that writes `payment` must do the same.
+- Estado de pago: view `customer_payment_status` (`customer_id`, `due_on`, `days_left`, `status`) = `payment_status_on(customer_id,
+  today)` with today in Costa Rica; tests call `payment_status_on` with fixed dates. Relationship `customer.payment_status`;
+  filter Clientes with `{ payment_status: { status: { _eq: "overdue" } } }`.
+- Frontend: `src/lib/payments.ts` (pure: `previewRegistration`/`computeChain` replicate the rule for the preview,
+  `paymentStatusText`/`paymentStatusColor`, `PAYMENT_STATUSES` with the `/clientes/?estado=<slug>` slugs),
+  `src/graphql/payments.ts` (documents + `PAYMENT_QUERY_KEYS` to invalidate after a Pago changes), and the reusable
+  `components/payments/RegisterPaymentDialog` (with or without a fixed `customer`) and `PaymentStatusChip`.
 
 ## Adding a SQL view
 
