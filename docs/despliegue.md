@@ -44,7 +44,8 @@ Haz esto en una terminal dentro de la carpeta del repo.
    ```
 
    Lo único que debe aparecer son los valores de **desarrollo local** (`xtreme-dev-admin-secret`,
-   `xtreme-dev-jwt-secret-change-me-…`, `xtreme-dev`), que no se usan en producción. Si aparece
+   `xtreme-dev-jwt-secret-change-me-…`, `xtreme-dev` y el par de llaves VAPID de desarrollo de
+   `docker-compose.yml`), que no se usan en producción. Si aparece
    cualquier otra contraseña o URL real, avisa antes de seguir. Nunca subas un archivo `.env`.
 
 4. **Hacer el repo público** (GitHub Pages gratis lo exige):
@@ -69,6 +70,19 @@ Haz esto en una terminal dentro de la carpeta del repo.
    Elige también la **contraseña del Administrador** de la app (`ADMIN_PASSWORD`): puedes usar
    `openssl rand -base64 18` o una frase larga que recuerdes. El usuario (`ADMIN_USERNAME`) puede ser
    `admin` u otro nombre.
+
+6. **Generar las llaves de las notificaciones push (VAPID).** Una sola vez:
+
+   ```bash
+   npx web-push generate-vapid-keys
+   ```
+
+   Imprime una **Public Key** y una **Private Key**. Guárdalas como **`VAPID_PUBLIC_KEY`** y
+   **`VAPID_PRIVATE_KEY`**. La pública va en Render y en GitHub (es pública: viaja al navegador); la
+   privada **solo** en Render. Define también **`VAPID_SUBJECT`**: un contacto para los servicios de push,
+   `mailto:<tu-correo>` o la URL del sitio (`https://angelocg97.github.io/gym-admin-system/`). No vuelvas a
+   generarlas: con llaves nuevas, los dispositivos ya suscritos dejan de recibir notificaciones hasta que
+   el Cliente las active de nuevo.
 
 ---
 
@@ -153,6 +167,12 @@ health check en `/health`, carpeta `backend/`, se redespliega con cada commit en
    | `ADMIN_PASSWORD` | la contraseña del admin |
    | `CORS_ORIGIN` | `https://angelocg97.github.io` (sin ruta ni `/` final) |
    | `JWT_EXPIRES_IN_SECONDS` | `43200` (la sesión dura 12 h) |
+   | `VAPID_PUBLIC_KEY` | la **Public Key** del paso 0.6 |
+   | `VAPID_PRIVATE_KEY` | la **Private Key** del paso 0.6 |
+   | `VAPID_SUBJECT` | `mailto:<tu-correo>` o `https://angelocg97.github.io/gym-admin-system/` |
+
+   Sin las tres `VAPID_*` la app funciona igual, pero no envía notificaciones push (solo quedan en el
+   historial del Cliente) y los Logs dicen `Push deshabilitado…`.
 
    `NODE_VERSION`, `NODE_ENV` y `PORT` ya vienen dados; no los toques.
 6. **Deploy Blueprint** (o **Apply**). Render instala dependencias y arranca.
@@ -185,6 +205,7 @@ Ve al repo en GitHub → **Settings** → **Secrets and variables** → **Action
    | `NEXT_PUBLIC_HASURA_GRAPHQL_URL` | `https://<tu-proyecto>.hasura.app/v1/graphql` |
    | `NEXT_PUBLIC_API_URL` | `https://xtreme-api.onrender.com` (tu URL de Render, sin `/` final) |
    | `NEXT_PUBLIC_BASE_PATH` | `/gym-admin-system` (opcional: si no existe se usa la ruta que da Pages) |
+   | `NEXT_PUBLIC_VAPID_PUBLIC_KEY` | la **Public Key** del paso 0.6 (la misma `VAPID_PUBLIC_KEY` de Render) |
 
    Las variables `NEXT_PUBLIC_*` quedan visibles en el sitio publicado: ahí **nunca** va un secreto.
 
@@ -197,6 +218,7 @@ Ve al repo en GitHub → **Settings** → **Secrets and variables** → **Action
    gh variable set NEXT_PUBLIC_HASURA_GRAPHQL_URL --body "https://<tu-proyecto>.hasura.app/v1/graphql"
    gh variable set NEXT_PUBLIC_API_URL --body "https://xtreme-api.onrender.com"
    gh variable set NEXT_PUBLIC_BASE_PATH --body "/gym-admin-system"
+   gh variable set NEXT_PUBLIC_VAPID_PUBLIC_KEY --body "<VAPID_PUBLIC_KEY>"
    ```
 
 3. **Activar Pages**: **Settings** → **Pages** → **Build and deployment** → **Source**:
@@ -287,7 +309,11 @@ de `HASURA_GRAPHQL_JWT_SECRET`). Las sesiones abiertas se cierran y hay que volv
     final, mismo nombre exacto del repo). Corrige y vuelve a correr el workflow de Pages.
   - **Settings** → **Pages** → **Source** debe ser **GitHub Actions** (no "Deploy from a branch").
 - **El workflow de Pages falla con "Missing repository variable"**: falta
-  `NEXT_PUBLIC_HASURA_GRAPHQL_URL` o `NEXT_PUBLIC_API_URL` (paso 4.2).
+  `NEXT_PUBLIC_HASURA_GRAPHQL_URL`, `NEXT_PUBLIC_API_URL` o `NEXT_PUBLIC_VAPID_PUBLIC_KEY` (paso 4.2).
+- **El Cliente no ve "Activar notificaciones"** o al activarlas falla: revisa que
+  `NEXT_PUBLIC_VAPID_PUBLIC_KEY` (GitHub) y `VAPID_PUBLIC_KEY` (Render) sean **la misma** llave y que
+  Render tenga las tres `VAPID_*`. En iPhone el botón solo aparece con la app agregada a la pantalla de
+  inicio (iOS 16.4+) y abierta desde ese ícono.
 - **El job `deploy` de Pages falla con "Branch … is not allowed to deploy to github-pages"**: solo se
   publica desde `main`; corre el workflow sobre `main`.
 - **El workflow de Hasura falla**:
@@ -317,4 +343,7 @@ de `HASURA_GRAPHQL_JWT_SECRET`). Las sesiones abiertas se cierran y hay que volv
 | `/gym-admin-system` | — | — | variable `NEXT_PUBLIC_BASE_PATH` (opcional) |
 | Usuario y contraseña del admin | — | `ADMIN_USERNAME`, `ADMIN_PASSWORD` | — |
 | Duración de la sesión (`43200`) | — | `JWT_EXPIRES_IN_SECONDS` | — |
+| Public Key VAPID (`npx web-push generate-vapid-keys`) | — | `VAPID_PUBLIC_KEY` | variable `NEXT_PUBLIC_VAPID_PUBLIC_KEY` |
+| Private Key VAPID | — | `VAPID_PRIVATE_KEY` | — |
+| Contacto VAPID (`mailto:…` o URL del sitio) | — | `VAPID_SUBJECT` | — |
 | `false` | `HASURA_GRAPHQL_DEV_MODE`, `HASURA_GRAPHQL_ENABLE_CONSOLE` | — | — |

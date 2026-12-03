@@ -62,6 +62,9 @@ describe('buildPwa', () => {
     expect(sw).toContain(`'xtreme-${version}'`);
     expect(sw).not.toMatch(/__[A-Z_]+__|^export /m);
     expect(() => new vm.Script(sw)).not.toThrow();
+    expect(sw).toContain("addEventListener('push'");
+    expect(sw).toContain("addEventListener('notificationclick'");
+    expect(sw).toContain('function pushNotification(');
   });
 
   it('changes the cache version when a file changes', () => {

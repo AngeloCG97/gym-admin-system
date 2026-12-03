@@ -38,13 +38,16 @@ export function buildPwa({ outDir = join(root, 'out'), basePath = process.env.NE
   const manifest = buildManifest(basePath);
   writeFileSync(join(outDir, 'manifest.webmanifest'), `${JSON.stringify(manifest, null, 2)}\n`);
 
-  const policy = readFileSync(join(root, 'pwa/sw-policy.mjs'), 'utf8').replace(/^export /gm, '');
+  const inline = (file) => readFileSync(join(root, file), 'utf8').replace(/^export /gm, '');
+  const policy = inline('pwa/sw-policy.mjs');
+  const push = inline('pwa/sw-push.mjs');
   const precache = [...files.map((rel) => urlFor(rel, basePath)), `${basePath}/manifest.webmanifest`];
   const sw = readFileSync(join(root, 'pwa/sw.template.js'), 'utf8')
     .replace('__BASE_PATH__', basePath)
     .replace('__VERSION__', version)
     .replace('__PRECACHE__', JSON.stringify(precache, null, 2))
-    .replace('/*__POLICY__*/', () => policy);
+    .replace('/*__POLICY__*/', () => policy)
+    .replace('/*__PUSH__*/', () => push);
   writeFileSync(join(outDir, 'sw.js'), sw);
   return { version, precache, manifest };
 }

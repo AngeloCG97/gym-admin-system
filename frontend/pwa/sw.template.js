@@ -8,6 +8,8 @@ const SHELL = `${BASE_PATH}/`;
 
 /*__POLICY__*/
 
+/*__PUSH__*/
+
 self.addEventListener('install', (event) => {
   // No skipWaiting here: the page asks for it when the user accepts the update.
   event.waitUntil(
@@ -79,4 +81,26 @@ self.addEventListener('fetch', (event) => {
   if (decision !== 'cache') return; // network-only: the browser handles it, nothing is stored
   const { pathname } = new URL(request.url);
   event.respondWith(isImmutableAsset(pathname, BASE_PATH) ? cacheFirst(request) : networkFirst(request));
+});
+
+/* Web Push (T12): Hapi sends { title, body, url, tag }; see pwa/sw-push.mjs. */
+self.addEventListener('push', (event) => {
+  const { title, options } = pushNotification(event.data ? event.data.text() : null, BASE_PATH);
+  event.waitUntil(self.registration.showNotification(title, options));
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const target = notificationTarget(event.notification.data && event.notification.data.url, BASE_PATH, self.location.origin);
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(async (windows) => {
+      const open = windows.find((w) => isAppWindow(w.url, BASE_PATH, self.location.origin));
+      if (open) {
+        const focused = await open.focus();
+        if (focused && 'navigate' in focused) return focused.navigate(target).catch(() => focused);
+        return focused;
+      }
+      return self.clients.openWindow(target);
+    }),
+  );
 });
