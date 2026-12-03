@@ -242,6 +242,15 @@ mutation in one transaction, so the function is all-or-nothing and needs no back
   `src/graphql/payments.ts` (documents + `PAYMENT_QUERY_KEYS` to invalidate after a Pago changes), and the reusable
   `components/payments/RegisterPaymentDialog` (with or without a fixed `customer`) and `PaymentStatusChip`.
 
+### Panel del Administrador (T06)
+
+- Inicio (`src/app/(app)/page.tsx`) with its document and pure helpers in `src/app/(app)/dashboard.ts` (+ test). Próximos
+  Vencimientos / Vencidos recientes filter `customer_payment_status` by **`days_left`** (`0..6` / `-30..-1`, computed in SQL
+  with today in Costa Rica), never by comparing `due_on` with the browser's date. Counts per Estado = aliased
+  `customer_payment_status_aggregate(where: { status })`. Query key `['customers', 'dashboard']` (refreshed by
+  `PAYMENT_QUERY_KEYS`); Hoy en el Gimnasio reuses the keys `['opening-hours-between', today, today]` and
+  `['class-occurrences', today, today]` so /horarios/ and /clases/ invalidate it. Integration test: `tests/hasura/dashboard.test.ts`.
+
 ## Adding a SQL view
 
 1. `CREATE VIEW` in a new migration (`down.sql`: `DROP VIEW`). Expose the columns frontends filter on (e.g.
