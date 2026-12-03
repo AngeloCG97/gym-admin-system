@@ -37,9 +37,10 @@ jobs:
         env:
           NEXT_PUBLIC_HASURA_GRAPHQL_URL: ${{ vars.NEXT_PUBLIC_HASURA_GRAPHQL_URL }}
           NEXT_PUBLIC_API_URL: ${{ vars.NEXT_PUBLIC_API_URL }}
+          NEXT_PUBLIC_VAPID_PUBLIC_KEY: ${{ vars.NEXT_PUBLIC_VAPID_PUBLIC_KEY }}
         run: |
           missing=0
-          for name in NEXT_PUBLIC_HASURA_GRAPHQL_URL NEXT_PUBLIC_API_URL; do
+          for name in NEXT_PUBLIC_HASURA_GRAPHQL_URL NEXT_PUBLIC_API_URL NEXT_PUBLIC_VAPID_PUBLIC_KEY; do
             if [ -z "${!name}" ]; then
               echo "::error::Missing repository variable $name (see docs/despliegue.md, step 4)"
               missing=1
@@ -53,6 +54,7 @@ jobs:
         env:
           NEXT_PUBLIC_HASURA_GRAPHQL_URL: ${{ vars.NEXT_PUBLIC_HASURA_GRAPHQL_URL }}
           NEXT_PUBLIC_API_URL: ${{ vars.NEXT_PUBLIC_API_URL }}
+          NEXT_PUBLIC_VAPID_PUBLIC_KEY: ${{ vars.NEXT_PUBLIC_VAPID_PUBLIC_KEY }}
           # "/gym-admin-system" for a project site; the variable overrides it if set.
           NEXT_PUBLIC_BASE_PATH: ${{ vars.NEXT_PUBLIC_BASE_PATH || steps.pages.outputs.base_path }}
       - uses: actions/upload-pages-artifact@v5

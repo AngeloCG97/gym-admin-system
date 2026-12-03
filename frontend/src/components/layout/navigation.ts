@@ -2,6 +2,7 @@ import FitnessCenterIcon from '@mui/icons-material/FitnessCenter';
 import GroupsIcon from '@mui/icons-material/Groups';
 import HomeIcon from '@mui/icons-material/Home';
 import KeyIcon from '@mui/icons-material/Key';
+import NotificationsIcon from '@mui/icons-material/Notifications';
 import PaymentsIcon from '@mui/icons-material/Payments';
 import PeopleIcon from '@mui/icons-material/People';
 import ScheduleIcon from '@mui/icons-material/Schedule';
@@ -35,6 +36,7 @@ export const ADMIN_NAV_ITEMS: NavItem[] = [
 /** Menu of the Cliente (role `customer`). Each entry maps to a folder under src/app/cliente/ (T11 adds more). */
 export const CUSTOMER_NAV_ITEMS: NavItem[] = [
   { label: 'Inicio', href: '/cliente/', icon: HomeIcon },
+  { label: 'Notificaciones', href: '/cliente/notificaciones/', icon: NotificationsIcon },
   { label: 'Cambiar contraseña', href: '/cliente/cambiar-contrasena/', icon: KeyIcon },
 ];
 

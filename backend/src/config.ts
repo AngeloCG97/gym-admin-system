@@ -17,6 +17,15 @@ export interface Config {
     username: string;
     password: string;
   };
+  /** Web Push keys (`npx web-push generate-vapid-keys`); `null` when not configured → push disabled. */
+  vapid: VapidConfig | null;
+}
+
+export interface VapidConfig {
+  publicKey: string;
+  privateKey: string;
+  /** `mailto:` or `https:` contact for the push services. */
+  subject: string;
 }
 
 const MIN_JWT_SECRET_LENGTH = 32;
@@ -35,6 +44,21 @@ function positiveInt(env: NodeJS.ProcessEnv, name: string, fallback: number): nu
     throw new Error(`Environment variable ${name} must be a positive integer`);
   }
   return value;
+}
+
+/**
+ * VAPID keys: all three or none. With none (or any of them empty), push is disabled: subscriptions are still
+ * stored, but sending is a logged no-op. A subject that is not `mailto:`/`https:` is a configuration error.
+ */
+function vapid(env: NodeJS.ProcessEnv): VapidConfig | null {
+  const publicKey = env.VAPID_PUBLIC_KEY?.trim();
+  const privateKey = env.VAPID_PRIVATE_KEY?.trim();
+  const subject = env.VAPID_SUBJECT?.trim();
+  if (!publicKey || !privateKey || !subject) return null;
+  if (!/^(mailto:|https:\/\/)/.test(subject)) {
+    throw new Error('VAPID_SUBJECT must start with "mailto:" or "https://"');
+  }
+  return { publicKey, privateKey, subject };
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -62,5 +86,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       username: required(env, 'ADMIN_USERNAME'),
       password: required(env, 'ADMIN_PASSWORD'),
     },
+    vapid: vapid(env),
   };
 }

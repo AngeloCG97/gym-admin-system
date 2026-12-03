@@ -427,3 +427,29 @@ mutation in one transaction, so the function is all-or-nothing and needs no back
   `text.secondary` for Al día / Por vencer / Vencido / Sin pagos). Mobile first: test at 390px wide; prefer
   cards/stacked layouts on `xs` over wide tables.
 - Unit tests for pure logic go in `src/**/*.test.ts` (vitest, node env, no DOM). No E2E tests.
+
+## Notificaciones and Web Push (T12, ADR-0003)
+
+- Tables: `push_subscription` (one per device: `endpoint` unique, `p256dh`, `auth`, `user_agent`, `last_success_at`;
+  **no Hasura permissions for any role**, only Hapi) and `notification` (`customer_id`, `kind` → enum
+  `notification_kind`: `due_soon`, `due_today`, `special_day`, `class_cancelled`; `reference_date`, `reference_id` (nullable),
+  `title`, `body`, `url` = route inside the app without basePath, `sent_count`). Unique constraint
+  `notification_once_key` = (`customer_id`, `kind`, `reference_date`, `reference_id`) `NULLS NOT DISTINCT`: it is both the
+  history and the send-once guard. `customer` selects only its own rows (not `customer_id`/`sent_count`); the
+  Administrador has no access. Both cascade with the Cliente.
+- Hapi: `POST /push/subscribe` (body = `subscription.toJSON()`) / `POST /push/unsubscribe { endpoint }`, role `customer`
+  (`routes/push.ts`). Sending lives in `backend/src/notifications/`: `createHasuraNotifier(hasura, config.vapid)` →
+  `notifyCustomer(customerId, { kind, referenceDate, referenceId?, title, body, url })` → `{ status: 'sent', delivered, failed,
+  removed } | { status: 'already_sent' }` (inserts the `notification` first; a repeat never pushes again), and
+  `notifyAllCustomers(input)` → `{ sent, alreadySent, errors }` (Horario especial, Clase cancelada). It pushes to every
+  device with `web-push` (`sender.ts`, TTL 12 h), deletes subscriptions answering 404/410 and logs other failures.
+  Without the three `VAPID_*` env vars `config.vapid` is `null`: Notificaciones go only to the history (logged no-op).
+  Unit tests: `createNotifier({ notifications, subscriptions, sender })` with `memoryNotifications`,
+  `memoryPushSubscriptions`, `fakePushSender` from `backend/test/fakes.ts` (never a real push service).
+- Service worker: `pwa/sw-push.mjs` (pure, tested, inlined like the policy) builds the notification from Hapi's JSON
+  `{ title, body, url, tag }` and the click target (`basePath + url`, focusing an open window of the app first).
+- Frontend: `config.vapidPublicKey` (`NEXT_PUBLIC_VAPID_PUBLIC_KEY`; unset → docker-compose's dev key, empty → push
+  hidden); pure helpers in `src/lib/push.ts` (`urlBase64ToUint8Array`, `isIos`, `pushSupport`, `pushCardState`);
+  `<EnableNotifications />` (`src/components/notifications/`) is the "Activar notificaciones" card (iPhone without the app
+  installed → "Agrega la app a tu pantalla de inicio…"; permission denied → how to allow it). Page
+  `/cliente/notificaciones/` = card + history; T11 can also render `<EnableNotifications />` on the Cliente's Inicio.

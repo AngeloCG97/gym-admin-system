@@ -1,0 +1,13 @@
+# Tipos de Notificación (enum): due_soon (Por vencer), due_today (Vence hoy), special_day (Horario especial),
+# class_cancelled (Clase cancelada). `comment` = Spanish label.
+table:
+  name: notification_kind
+  schema: public
+is_enum: true
+select_permissions:
+  - role: customer
+    permission:
+      columns:
+        - value
+        - comment
+      filter: {}

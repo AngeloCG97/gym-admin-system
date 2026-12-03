@@ -209,3 +209,35 @@ export async function insertClassCancellation(
   );
   return row!.id;
 }
+
+/** Inserts a Web Push subscription (`push_subscription`) of a Cliente; the default endpoint is unique per call. */
+export async function insertPushSubscription(
+  db: pg.PoolClient,
+  customerId: string,
+  { endpoint = `https://push.example/${crypto.randomUUID()}` }: { endpoint?: string } = {},
+) {
+  const { rows: [row] } = await db.query<{ id: string }>(
+    `INSERT INTO push_subscription (customer_id, endpoint, p256dh, auth) VALUES ($1, $2, 'k', 'a') RETURNING id`,
+    [customerId, endpoint],
+  );
+  return row!.id;
+}
+
+/** Inserts a Notificación (`notification`) of a Cliente. */
+export async function insertNotification(
+  db: pg.PoolClient,
+  customerId: string,
+  {
+    kind = 'due_today',
+    referenceDate = '2030-01-01',
+    referenceId = null as string | null,
+    title = 'Vence hoy',
+  }: { kind?: string; referenceDate?: string; referenceId?: string | null; title?: string } = {},
+) {
+  const { rows: [row] } = await db.query<{ id: string }>(
+    `INSERT INTO notification (customer_id, kind, reference_date, reference_id, title, body, url)
+     VALUES ($1, $2, $3, $4, $5, '', '/cliente/') RETURNING id`,
+    [customerId, kind, referenceDate, referenceId, title],
+  );
+  return row!.id;
+}
