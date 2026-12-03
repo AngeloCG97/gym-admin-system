@@ -264,13 +264,13 @@ De aquí en adelante todo es automático (ver paso 6).
 1. **Hapi vivo**: abre `https://xtreme-api.onrender.com/health` → debe responder `{"status":"ok"}`
    (la primera vez puede tardar hasta un minuto si estaba dormido).
 2. **Hasura con permisos**: en `https://cloud.hasura.io` → tu proyecto → **Launch Console** → **Data**:
-   deben aparecer las tablas (`admin_user` y las que agreguen las demás tareas: `customer`, `plan`,
-   `payment`…) sin avisos de inconsistencia.
+   deben aparecer las tablas (`admin_user`, `customer`, `plan`, `payment`, `routine`, `gym_class`,
+   `opening_hours`, `special_day`, `notification`…) sin avisos de inconsistencia.
 3. **Login**: abre `https://angelocg97.github.io/gym-admin-system/`. Debe verse el logo y el
    formulario. Entra con `ADMIN_USERNAME` / `ADMIN_PASSWORD` → llegas a **Inicio** con el menú del
    Administrador.
 4. **Datos**: crea un Cliente de prueba, recarga la página (F5) y comprueba que sigue ahí; luego
-   bórralo (cuando exista la sección Clientes).
+   bórralo (solo se puede mientras no tenga Pagos).
 5. **Notificaciones programadas**: en **Launch Console** → **Events** → **Cron Triggers** deben aparecer
    `notifications_morning` (`0 14 * * *`) y `notifications_evening` (`0 0 * * *`), y en **Event Triggers**
    `special_day_notification` y `class_cancellation_notification`. Para probar sin esperar a la hora, en
@@ -283,6 +283,20 @@ De aquí en adelante todo es automático (ver paso 6).
    sin tráfico), cierra sesión y vuelve a entrar. Debe aparecer el aviso
    **"Despertando el servidor…"** con una barra de progreso y, en menos de un minuto, entrar normal,
    sin mensaje de error.
+
+### Primeros pasos en la app (una sola vez)
+
+Con todo verificado, el Administrador deja el Gimnasio listo antes de ingresar Clientes:
+
+1. **Cambiar contraseña** (menú): reemplaza la de `ADMIN_PASSWORD` por una propia.
+2. **Gimnasio**: número de WhatsApp (lo usa "¿Olvidaste tu contraseña?" del login) y dirección.
+3. **Modalidades**: Mensual, Quincenal, Semanal, Diario… con sus días y precio.
+4. **Horarios**: el Horario de atención de cada día y los próximos Horarios especiales (feriados).
+5. **Clases**: Cardio dance y las demás, con sus horarios.
+6. **Rutinas**: las Plantillas de rutina que se van a asignar.
+7. **Clientes**: ingresar cada Cliente (con su Modalidad habitual) y entregarle su Contraseña temporal con
+   el botón "Enviar por WhatsApp". Al entrar por primera vez, la app le pide cambiarla y le ofrece
+   **Activar notificaciones** (en iPhone, primero debe agregar la app a la pantalla de inicio).
 
 ---
 
