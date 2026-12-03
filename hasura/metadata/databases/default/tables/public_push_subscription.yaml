@@ -1,0 +1,5 @@
+# Suscripción Web Push de un dispositivo (ADR-0003). No permissions for any role: only Hapi reads and writes it
+# with the admin secret (POST /push/subscribe, /push/unsubscribe and `notifications/`).
+table:
+  name: push_subscription
+  schema: public

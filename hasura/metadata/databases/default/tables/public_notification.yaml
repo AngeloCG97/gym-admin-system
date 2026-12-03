@@ -1,0 +1,25 @@
+# Notificación (historial del Cliente + envío único, ADR-0003). Only Hapi inserts/updates it (admin secret,
+# `notifications/notify.ts`). A Cliente reads only their own; the Administrador has no access (no Notificaciones
+# for Administradores).
+table:
+  name: notification
+  schema: public
+object_relationships:
+  - name: notification_kind
+    using:
+      foreign_key_constraint_on: kind
+select_permissions:
+  - role: customer
+    permission:
+      columns:
+        - id
+        - kind
+        - reference_date
+        - reference_id
+        - title
+        - body
+        - url
+        - created_at
+      filter:
+        customer_id:
+          _eq: X-Hasura-User-Id

@@ -59,6 +59,11 @@ services:
       ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-xtreme-dev}
       CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:3000}
+      # Web Push (T12). Dev-only key pair, fixed so the frontend's NEXT_PUBLIC_VAPID_PUBLIC_KEY default matches.
+      # Production keys: `npx web-push generate-vapid-keys` (docs/despliegue.md). Empty → push disabled.
+      VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY-BI-aJb_60pzg6ztSqWBiy_V3WSRNgUR7WSjNawGs6OGaqHrAyLFmDTo9askwvW8kcyCplCQkS4FtXDXwk-g9zbs}
+      VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY-aVcWS28yHvp8isgZNIhuhhH43rkP6CdtwSE597X1D7k}
+      VAPID_SUBJECT: ${VAPID_SUBJECT-mailto:dev@xtreme.local}
     ports:
       - "${API_PORT:-4000}:4000"
 

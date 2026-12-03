@@ -5,6 +5,7 @@ import { loadConfig } from './config.ts';
 import { hasuraCustomerStore } from './customers/store.ts';
 import { hasuraGymContactStore } from './gym/contact.ts';
 import { createHasuraAdminClient, waitForHasura } from './hasura.ts';
+import { hasuraPushSubscriptionStore } from './notifications/subscriptions.ts';
 import { createServer } from './server.ts';
 
 async function main(): Promise<void> {
@@ -15,12 +16,14 @@ async function main(): Promise<void> {
 
   await waitForHasura(config.hasura.graphqlUrl);
   await ensureInitialAdmin(adminUsers, config.initialAdmin, console.log);
+  if (!config.vapid) console.warn('Push deshabilitado: faltan VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY o VAPID_SUBJECT');
 
   const server = createServer({
     config,
     customers,
     accounts: hasuraAccountStore(hasura),
     gymContact: hasuraGymContactStore(hasura),
+    pushSubscriptions: hasuraPushSubscriptionStore(hasura),
   });
   await server.start();
   console.log(`API listening on ${server.info.uri}`);

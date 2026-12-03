@@ -447,3 +447,68 @@ describe('customer as the Cliente (role customer)', () => {
     expect(mutations.filter((name) => /_customer(_|$)/.test(name))).toEqual([]);
   });
 });
+
+describe('notification and push_subscription', () => {
+  const created: string[] = [];
+
+  /** A Cliente with one Notificación and one push subscription (inserted with the admin secret, as Hapi does). */
+  async function createCustomerWithNotification(phone: string, title: string) {
+    const result = await asRoot<{ insert_customer_one: { id: string } }>(
+      `mutation ($object: customer_insert_input!) { insert_customer_one(object: $object) { id } }`,
+      { object: { name: 'Notificaciones', phone, password_hash: 'x' } },
+    );
+    if (result.errors) throw new Error(JSON.stringify(result.errors));
+    const id = result.data!.insert_customer_one.id;
+    created.push(id);
+    const inserted = await asRoot(
+      `mutation ($n: notification_insert_input!, $s: push_subscription_insert_input!) {
+        insert_notification_one(object: $n) { id }
+        insert_push_subscription_one(object: $s) { id }
+      }`,
+      {
+        n: { customer_id: id, kind: 'due_today', reference_date: '2030-01-01', title, body: 'Cuerpo', url: '/cliente/' },
+        s: { customer_id: id, endpoint: `https://push.example/${id}`, p256dh: 'k', auth: 'a' },
+      },
+    );
+    if (inserted.errors) throw new Error(JSON.stringify(inserted.errors));
+    return id;
+  }
+
+  afterAll(async () => {
+    await asRoot(`mutation ($ids: [uuid!]!) { delete_customer(where: { id: { _in: $ids } }) { affected_rows } }`, {
+      ids: created,
+    });
+  });
+
+  it('customer reads only their own Notificaciones', async () => {
+    const ana = await createCustomerWithNotification('79990201', 'De Ana');
+    await createCustomerWithNotification('79990202', 'De Luis');
+
+    const result = await asCustomer<{ notification: unknown[] }>(
+      ana,
+      `{ notification { id kind reference_date reference_id title body url created_at notification_kind { comment } } }`,
+    );
+    expect(result.errors).toBeUndefined();
+    expect(result.data!.notification).toEqual([
+      expect.objectContaining({ title: 'De Ana', kind: 'due_today', notification_kind: { comment: 'Vence hoy' } }),
+    ]);
+    expect(errorCode(await asCustomer(ana, '{ notification { customer_id } }'))).toBe('validation-failed');
+    expect(errorCode(await asCustomer(ana, '{ notification { sent_count } }'))).toBe('validation-failed');
+  });
+
+  it('customer cannot write Notificaciones and the Administrador cannot read them', async () => {
+    const customerToken = await signTestJwt({ role: 'customer', userId: crypto.randomUUID() });
+    expect((await rootFieldNames(customerToken, 'mutationType')).filter((name) => /notification/.test(name))).toEqual([]);
+    const adminToken = await signTestJwt();
+    expect((await rootFieldNames(adminToken, 'queryType')).filter((name) => /^notification/.test(name))).toEqual([]);
+    expect((await rootFieldNames(adminToken, 'mutationType')).filter((name) => /notification/.test(name))).toEqual([]);
+  });
+
+  it.each(['administrator', 'customer'] as Role[])('push_subscription is not part of the %s schema', async (role) => {
+    const token = await signTestJwt({ role, userId: crypto.randomUUID() });
+    const mentions = expect.arrayContaining([expect.stringMatching(/push_subscription/)]);
+    expect(await rootFieldNames(token, 'queryType')).not.toEqual(mentions);
+    expect(await rootFieldNames(token, 'mutationType')).not.toEqual(mentions);
+    expect(await typeNames(token)).not.toEqual(mentions);
+  });
+});
