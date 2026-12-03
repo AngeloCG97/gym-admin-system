@@ -15,3 +15,14 @@ update_permissions:
 delete_permissions:
   - role: administrator
     permission: { filter: {} }
+# T13 (ADR-0003): Clase cancelada registered for today, or for tomorrow after 18:00 Costa Rica → Hapi notifies now.
+event_triggers:
+  - name: class_cancellation_notification
+    definition:
+      enable_manual: false
+      insert: { columns: '*' }
+    retry_conf: { num_retries: 3, interval_sec: 60, timeout_sec: 60 }
+    webhook: '{{HAPI_URL}}/events/notifications'
+    headers:
+      - name: X-Cron-Secret
+        value_from_env: CRON_SECRET

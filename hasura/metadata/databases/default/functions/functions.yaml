@@ -31,3 +31,6 @@
   permissions:
     - role: administrator
     - role: customer
+# Estado de pago on a given date (T13 morning job). No role permissions: only Hapi (admin secret) calls it.
+- function: { name: customer_payment_status_on, schema: public }
+  configuration: { exposed_as: query }

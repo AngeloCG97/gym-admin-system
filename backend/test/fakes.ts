@@ -1,4 +1,5 @@
 import type { Account, AccountStore } from '../src/auth/accounts.ts';
+import { createNotificationJobs, type NotificationDataSource } from '../src/notifications/jobs.ts';
 import type { NotificationInput, NotificationStore } from '../src/notifications/store.ts';
 import type { PushPayload, PushResult, PushSender } from '../src/notifications/sender.ts';
 import type {
@@ -36,19 +37,30 @@ export function memoryAccounts(accounts: Account[] = []): AccountStore & { accou
   };
 }
 
+export const CRON_SECRET = 'test-cron-secret';
+
 /** Server with harmless defaults for every dependency; pass only the fakes a test cares about. */
-export function buildTestServer(deps: Partial<Omit<ServerDeps, 'config'>> = {}) {
+export function buildTestServer(
+  deps: Partial<Omit<ServerDeps, 'config'>> = {},
+  config: Partial<Pick<ServerDeps['config'], 'cronSecret'>> = {},
+) {
   return createServer({
     config: {
       port: 0,
       host: 'localhost',
       corsOrigins: ['http://localhost:3000'],
       jwt: { secret: JWT_SECRET, expiresInSeconds: 3600 },
+      cronSecret: CRON_SECRET,
+      ...config,
     },
     customers: { create: async () => null, resetAccess: async () => false },
     accounts: memoryAccounts(),
     gymContact: { whatsapp: async () => null },
     pushSubscriptions: memoryPushSubscriptions(),
+    notificationJobs: createNotificationJobs({
+      notifier: { notifyCustomer: async () => ({ status: 'already_sent' }), notifyAllCustomers: async () => ({ sent: 0, alreadySent: 0, errors: 0 }) },
+      data: memoryNotificationData(),
+    }),
     ...deps,
   });
 }
@@ -144,6 +156,30 @@ export function fakePushSender(
     async send(subscription, payload) {
       sent.push({ endpoint: subscription.endpoint, payload });
       return responses[subscription.endpoint] ?? { status: 'ok' };
+    },
+  };
+}
+
+/** In-memory read side of the notification jobs (Estados de pago, Horarios especiales, Clases canceladas). */
+export function memoryNotificationData({
+  dueOn = {} as Record<string, string>,
+  specialDays = [] as NonNullable<Awaited<ReturnType<NotificationDataSource['specialDayOn']>>>[],
+  cancellations = [] as Awaited<ReturnType<NotificationDataSource['manualCancellationsOn']>>,
+} = {}): NotificationDataSource & { dueOn: Record<string, string> } {
+  const daysBetween = (from: string, to: string) => Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000);
+  return {
+    /** Vencimiento of each Cliente id (the fake computes `days_left` like `payment_status_on`). */
+    dueOn,
+    async customersDue(today, daysLeft) {
+      return Object.entries(dueOn)
+        .filter(([, due]) => daysLeft.includes(daysBetween(today, due)))
+        .map(([customerId, due]) => ({ customerId, dueOn: due }));
+    },
+    async specialDayOn(date) {
+      return specialDays.find((d) => d.date === date) ?? null;
+    },
+    async manualCancellationsOn(date) {
+      return cancellations.filter((c) => c.date === date);
     },
   };
 }

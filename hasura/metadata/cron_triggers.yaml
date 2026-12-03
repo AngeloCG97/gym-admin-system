@@ -1,1 +1,34 @@
-[]
+# Notificaciones programadas (T13, ADR-0003). Costa Rica is UTC-6 all year (no DST):
+#   14:00 UTC = 8:00 → Por vencer / Vence hoy;  00:00 UTC = 18:00 of the previous day → Horario especial / Clase cancelada
+# of tomorrow. Hapi computes "today" in Costa Rica itself. The first call may hit Render asleep: the retries (and the
+# idempotent `notification` table) complete the job. HAPI_URL and CRON_SECRET are env vars of Hasura (docs/despliegue.md).
+- name: notifications_morning
+  webhook: '{{HAPI_URL}}/jobs/notifications'
+  schedule: 0 14 * * *
+  include_in_metadata: true
+  payload:
+    slot: morning
+  retry_conf:
+    num_retries: 3
+    retry_interval_seconds: 60
+    timeout_seconds: 60
+    tolerance_seconds: 3600
+  headers:
+    - name: X-Cron-Secret
+      value_from_env: CRON_SECRET
+  comment: Por vencer y Vence hoy (8:00 Costa Rica)
+- name: notifications_evening
+  webhook: '{{HAPI_URL}}/jobs/notifications'
+  schedule: 0 0 * * *
+  include_in_metadata: true
+  payload:
+    slot: evening
+  retry_conf:
+    num_retries: 3
+    retry_interval_seconds: 60
+    timeout_seconds: 60
+    tolerance_seconds: 3600
+  headers:
+    - name: X-Cron-Secret
+      value_from_env: CRON_SECRET
+  comment: Horario especial y Clases canceladas de mañana (18:00 Costa Rica)

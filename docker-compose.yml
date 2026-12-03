@@ -34,6 +34,9 @@ services:
       HASURA_GRAPHQL_ENABLE_CONSOLE: "true"
       HASURA_GRAPHQL_DEV_MODE: "true"
       HASURA_GRAPHQL_ENABLED_LOG_TYPES: startup, http-log, webhook-log, websocket-log
+      # Cron and event triggers of Notificaciones (T13) → Hapi. Same CRON_SECRET as the api service.
+      HAPI_URL: http://api:4000
+      CRON_SECRET: ${CRON_SECRET:-xtreme-dev-cron-secret}
     ports:
       - "${HASURA_PORT:-8080}:8080"
     volumes:
@@ -64,6 +67,8 @@ services:
       VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY-BI-aJb_60pzg6ztSqWBiy_V3WSRNgUR7WSjNawGs6OGaqHrAyLFmDTo9askwvW8kcyCplCQkS4FtXDXwk-g9zbs}
       VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY-aVcWS28yHvp8isgZNIhuhhH43rkP6CdtwSE597X1D7k}
       VAPID_SUBJECT: ${VAPID_SUBJECT-mailto:dev@xtreme.local}
+      # Header X-Cron-Secret of Hasura's cron/event triggers (T13). Empty → /jobs and /events answer 503.
+      CRON_SECRET: ${CRON_SECRET-xtreme-dev-cron-secret}
     ports:
       - "${API_PORT:-4000}:4000"
 

@@ -19,7 +19,7 @@ hasura/
 backend/src/              Hapi on Node 24, TypeScript run directly by node (type stripping, no build)
   index.ts                boot: wait for Hasura, ensure initial Administrador, start
   server.ts               createServer(deps): registers route modules (tests use server.inject)
-  routes/*.ts             one module per feature, exports ServerRoute[] (health, auth, public, customers)
+  routes/*.ts             one module per feature, exports ServerRoute[] (health, auth, public, customers, push, jobs)
   auth/                   tokens (roles, JWT claims, requireRole), passwords (bcrypt), accounts (AccountStore: login and
                           password change of both roles), admin-user store, initial admin
   customers/              phone (normalizePhone: 8 digits), temporary-password, store (CustomerStore)
@@ -337,7 +337,7 @@ mutation in one transaction, so the function is all-or-nothing and needs no back
   `['class-occurrences']` prefix. Date windows with `addDays(iso, n)` (`src/lib/dates.ts`).
 - "Cancelar esta fecha" = `insert_class_cancellation_one`; "Deshacer cancelación" =
   `delete_class_cancellation(where: { class_schedule_id, date })` (only for `cancellation = 'manual'`).
-  T13's event triggers on `class_cancellation` / `special_day` are not defined yet.
+  Inserting a `class_cancellation` / `special_day` fires T13's event triggers (see "Notificaciones programadas").
 
 ## App del Cliente (T11)
 
@@ -473,3 +473,30 @@ mutation in one transaction, so the function is all-or-nothing and needs no back
   `<EnableNotifications />` (`src/components/notifications/`) is the "Activar notificaciones" card (iPhone without the app
   installed → "Agrega la app a tu pantalla de inicio…"; permission denied → how to allow it). Page
   `/cliente/notificaciones/` = card + history; T11 can also render `<EnableNotifications />` on the Cliente's Inicio.
+
+## Notificaciones programadas (T13, ADR-0003)
+
+- Hasura calls Hapi with header `X-Cron-Secret` = `CRON_SECRET` (constant-time check; 401 wrong/missing, 503 when
+  Hapi has no `CRON_SECRET`). Hasura env: `HAPI_URL` (compose: `http://api:4000`) and `CRON_SECRET`.
+  - Cron triggers (`hasura/metadata/cron_triggers.yaml`): `notifications_morning` `0 14 * * *` and
+    `notifications_evening` `0 0 * * *` (8:00 / 18:00 Costa Rica) → `POST /jobs/notifications`, payload `{ slot }`;
+    3 retries × 60 s, timeout 60 s (Render's cold start), tolerance 1 h.
+  - Event triggers `special_day_notification` (INSERT, and UPDATE of `date`/`is_closed`) and
+    `class_cancellation_notification` (INSERT) → `POST /events/notifications`, same retries.
+- `POST /jobs/notifications` (`routes/jobs.ts`): slot from body `slot`, Hasura's `payload.slot` or `?slot=`; `today`
+  = body `today` (tests) or the Costa Rica date of Hasura's `scheduled_time` or of now. Morning: each Cliente with
+  `days_left` 2 → `due_soon`, 0 → `due_today` (`referenceDate` = Vencimiento, url `/cliente/`), read with
+  `customer_payment_status_on(p_today)` (SETOF `customer_payment_status`, no role permissions). Evening: tomorrow's
+  Horario especial → `special_day` to every Cliente (`referenceId` = `special_day.id`; its automatic Clases canceladas
+  are listed in the body, not notified one by one) and each **manual** Clase cancelada → `class_cancelled`
+  (`referenceId` = `class_schedule_id`), url `/cliente/horarios/`. Answer `{ slot, today, notifications: [{ kind,
+  referenceDate, referenceId, sent, alreadySent, errors }], sent, alreadySent, errors }`; **500** when `errors > 0` so
+  Hasura retries (already stored ones answer `already_sent`).
+- `POST /events/notifications`: sends right away only when the row's date is today, or tomorrow from 18:00 Costa Rica
+  (`shouldNotifyNow`); otherwise `{ action: 'skipped' }` (the evening job covers it). A cancellation that is automatic
+  that day is skipped (the Horario especial's Notificación covers it). Changing a Horario especial's closed flag or
+  ranges on the same date is **not** re-notified (same key → `already_sent`); moving it to another date is.
+- Code: `notifications/messages.ts` (pure texts/dates, Costa Rica clock: "Mañana: Gimnasio cerrado – X",
+  "Mañana abrimos de 6:00 a. m. a 12:00 p. m. – X", "Mañana no hay Spinning (motivo)", "Tu pago vence en 2 días"),
+  `notifications/jobs.ts` (`createNotificationJobs({ notifier, data })`, `hasuraNotificationDataSource`).
+  Unit tests: `buildTestServer({ notificationJobs, now }, { cronSecret })` with `memoryNotificationData`.

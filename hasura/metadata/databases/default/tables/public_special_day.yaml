@@ -19,3 +19,17 @@ update_permissions:
 delete_permissions:
   - role: administrator
     permission: { filter: {} }
+# T13 (ADR-0003): Hapi sends the Notificación right away when the date is today, or tomorrow after 18:00 Costa Rica;
+# otherwise the evening cron does it. UPDATE only when the date or the closed flag changes (a new date is a new
+# Notificación; same date → `already_sent`). Retries cover Render's cold start.
+event_triggers:
+  - name: special_day_notification
+    definition:
+      enable_manual: false
+      insert: { columns: '*' }
+      update: { columns: [date, is_closed] }
+    retry_conf: { num_retries: 3, interval_sec: 60, timeout_sec: 60 }
+    webhook: '{{HAPI_URL}}/events/notifications'
+    headers:
+      - name: X-Cron-Secret
+        value_from_env: CRON_SECRET

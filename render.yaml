@@ -43,3 +43,7 @@ services:
         sync: false
       - key: VAPID_SUBJECT
         sync: false
+      # Notificaciones (T13): same value as CRON_SECRET in Hasura Cloud (header X-Cron-Secret of its cron/event
+      # triggers). Without it /jobs/notifications and /events/notifications answer 503.
+      - key: CRON_SECRET
+        sync: false
