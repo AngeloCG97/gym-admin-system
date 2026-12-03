@@ -848,6 +848,32 @@ describe('payment, register_payment, remove_payment and customer_payment_status'
   });
 });
 
+describe('monthly_income / monthly_income_by_plan (Ingreso del mes)', () => {
+  it('administrator reads both views (and their aggregates)', async () => {
+    const read = await asAdmin(`{
+      monthly_income(order_by: { month: desc }, limit: 2) { month payment_count total }
+      monthly_income_aggregate { aggregate { sum { total } } }
+      monthly_income_by_plan(limit: 2) { month plan_id plan_name payment_count total plan { name } }
+    }`);
+    expect(read.errors).toBeUndefined();
+  });
+
+  it('they are views: no insert/update/delete for any role', async () => {
+    for (const role of ['administrator', 'customer'] as Role[]) {
+      const mutations = await rootFieldNames(await signTestJwt({ role, userId: crypto.randomUUID() }), 'mutationType');
+      expect(mutations).not.toEqual(expect.arrayContaining([expect.stringMatching(/monthly_income/)]));
+    }
+  });
+
+  it('customer does not see them', async () => {
+    const id = crypto.randomUUID();
+    const queries = await rootFieldNames(await signTestJwt({ role: 'customer', userId: id }), 'queryType');
+    expect(queries).not.toEqual(expect.arrayContaining([expect.stringMatching(/monthly_income/)]));
+    expect(errorCode(await asCustomer(id, '{ monthly_income { total } }'))).toBe('validation-failed');
+    expect(errorCode(await asCustomer(id, '{ monthly_income_by_plan { total } }'))).toBe('validation-failed');
+  });
+});
+
 describe('gym_class / class_schedule / class_cancellation', () => {
   const classIds: string[] = [];
   afterAll(() => asRoot(`mutation($ids: [uuid!]!) { delete_gym_class(where: { id: { _in: $ids } }) { affected_rows } }`, { ids: classIds }));
