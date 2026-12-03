@@ -132,3 +132,35 @@ export async function insertRoutineExercise(
   );
   return exercise!.id;
 }
+
+export interface PaymentRow {
+  id: string;
+  customer_id: string;
+  plan_id: string;
+  paid_on: string;
+  days: number;
+  amount: number;
+  starts_on: string;
+  due_on: string;
+}
+
+/**
+ * Registers a Pago with `register_payment` (the only way to write `payment`: it computes starts_on/due_on).
+ * Dates come back as ISO strings (`2026-03-10`). `paidOn`/`amount` omitted = today / the Modalidad's price.
+ */
+export async function registerPayment(
+  db: pg.ClientBase,
+  {
+    customerId,
+    planId,
+    paidOn = null,
+    amount = null,
+  }: { customerId: string; planId: string; paidOn?: string | null; amount?: number | null },
+): Promise<PaymentRow> {
+  const { rows: [payment] } = await db.query<PaymentRow>(
+    `SELECT id, customer_id, plan_id, paid_on::text, days, amount, starts_on::text, due_on::text
+     FROM register_payment($1, $2, $3::date, $4::numeric)`,
+    [customerId, planId, paidOn, amount],
+  );
+  return payment!;
+}

@@ -5,16 +5,19 @@ import Dialog from '@mui/material/Dialog';
 import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
 import DialogTitle from '@mui/material/DialogTitle';
+import MenuItem from '@mui/material/MenuItem';
 import Stack from '@mui/material/Stack';
 import TextField from '@mui/material/TextField';
 import useMediaQuery from '@mui/material/useMediaQuery';
 import { useTheme } from '@mui/material/styles';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type ChangeEvent } from 'react';
+import { PLANS_QUERY, formatDays, type PlansData } from '@/app/(app)/modalidades/plans';
 import { useNotify } from '@/components/feedback/FeedbackProvider';
 import { ApiError, apiPost } from '@/lib/api';
 import { todayIso } from '@/lib/dates';
 import { GraphQLRequestError, gqlRequest } from '@/lib/graphql';
+import { formatColones } from '@/lib/money';
 import {
   customerToForm,
   emptyCustomerForm,
@@ -49,6 +52,7 @@ export function CustomerDialog({
   const fullScreen = useMediaQuery(theme.breakpoints.down('sm'));
   const qc = useQueryClient();
   const notify = useNotify();
+  const plans = useQuery({ queryKey: ['plans'], queryFn: () => gqlRequest<PlansData>(PLANS_QUERY) });
 
   const [form, setForm] = useState<CustomerForm>(customer ? customerToForm(customer) : emptyCustomerForm());
   const [touched, setTouched] = useState(false);
@@ -120,7 +124,23 @@ export function CustomerDialog({
             {...field('birthDate')}
             slotProps={{ inputLabel: { shrink: true }, htmlInput: { max: todayIso() } }}
           />
-          {/* T05: "Modalidad habitual" (usual_plan_id, select of `plan`) goes here. */}
+          <TextField
+            select
+            label="Modalidad habitual"
+            {...field('usualPlanId')}
+            // The saved Modalidad may not be loaded yet: show it empty until the list arrives.
+            value={plans.data?.plan.some((p) => p.id === form.usualPlanId) ? form.usualPlanId : ''}
+            helperText="Se preselecciona al registrar sus Pagos"
+          >
+            <MenuItem value="">
+              <em>Ninguna</em>
+            </MenuItem>
+            {(plans.data?.plan ?? []).map((p) => (
+              <MenuItem key={p.id} value={p.id}>
+                {p.name} · {formatDays(p.days)} · {formatColones(p.price)}
+              </MenuItem>
+            ))}
+          </TextField>
           <TextField label="Contacto de emergencia" {...field('emergencyContactName')} />
           <TextField
             label="Teléfono del contacto de emergencia"

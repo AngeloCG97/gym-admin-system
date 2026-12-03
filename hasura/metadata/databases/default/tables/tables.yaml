@@ -10,3 +10,5 @@
 - "!include public_routine_day.yaml"
 - "!include public_routine_exercise.yaml"
 - "!include public_customer_visible_routine.yaml"
+- "!include public_payment.yaml"
+- "!include public_customer_payment_status.yaml"

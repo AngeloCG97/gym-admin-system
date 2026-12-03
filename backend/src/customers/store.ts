@@ -12,13 +12,23 @@ export interface NewCustomer {
   /** 8 digits. */
   emergencyContactPhone: string | null;
   notes: string | null;
+  /** Modalidad habitual (`plan.id`), preselected when registering the Cliente's Pagos. */
+  usualPlanId: string | null;
+}
+
+/** Thrown by `CustomerStore.create` when `usualPlanId` is not an existing Modalidad. */
+export class UnknownPlanError extends Error {
+  constructor() {
+    super('La Modalidad habitual no existe');
+    this.name = 'UnknownPlanError';
+  }
 }
 
 /** Persistence port for `customer`; swapped for an in-memory fake in unit tests. */
 export interface CustomerStore {
   /**
    * Inserts the Cliente with `must_change_password = true`. Returns `null` (and inserts nothing)
-   * when another Cliente already has that phone.
+   * when another Cliente already has that phone. Throws `UnknownPlanError` when `usualPlanId` does not exist.
    */
   create(customer: NewCustomer, passwordHash: string): Promise<{ id: string } | null>;
   /** Replaces the password and sets `must_change_password = true`. `false` when the Cliente does not exist. */
@@ -29,7 +39,7 @@ export function hasuraCustomerStore(request: HasuraRequest): CustomerStore {
   return {
     async create(customer, passwordHash) {
       // on_conflict with no update columns returns null instead of failing when the phone exists.
-      const data = await request<{ insert_customer_one: { id: string } | null }>(
+      const insert = request<{ insert_customer_one: { id: string } | null }>(
         `mutation CreateCustomer($object: customer_insert_input!) {
           insert_customer_one(
             object: $object
@@ -45,12 +55,18 @@ export function hasuraCustomerStore(request: HasuraRequest): CustomerStore {
             emergency_contact_name: customer.emergencyContactName,
             emergency_contact_phone: customer.emergencyContactPhone,
             notes: customer.notes,
+            usual_plan_id: customer.usualPlanId,
             password_hash: passwordHash,
             must_change_password: true,
           },
         },
       );
-      return data.insert_customer_one;
+      try {
+        return (await insert).insert_customer_one;
+      } catch (error) {
+        if (error instanceof Error && error.message.includes('customer_usual_plan_id_fkey')) throw new UnknownPlanError();
+        throw error;
+      }
     },
 
     async resetAccess(id, passwordHash) {

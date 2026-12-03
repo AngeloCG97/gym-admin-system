@@ -709,3 +709,141 @@ describe('routine, routine_day, routine_exercise, customer_visible_routine, assi
     expect(errorCode(await asCustomer(crypto.randomUUID(), '{ routine_day { created_at } }'))).toBe('validation-failed');
   });
 });
+
+describe('payment, register_payment, remove_payment and customer_payment_status', () => {
+  const customers: string[] = [];
+  const plans: string[] = [];
+
+  async function setup(phone: string) {
+    const customer = await asRoot<{ insert_customer_one: { id: string } }>(
+      `mutation ($o: customer_insert_input!) { insert_customer_one(object: $o) { id } }`,
+      { o: { name: `Pagos ${phone}`, phone, password_hash: 'x' } },
+    );
+    const plan = await asRoot<{ insert_plan_one: { id: string } }>(
+      `mutation ($o: plan_insert_input!) { insert_plan_one(object: $o) { id } }`,
+      { o: { name: `Mensual pagos ${phone} ${Date.now()}`, days: 30, price: 20000 } },
+    );
+    if (customer.errors || plan.errors) throw new Error(JSON.stringify([customer.errors, plan.errors]));
+    customers.push(customer.data!.insert_customer_one.id);
+    plans.push(plan.data!.insert_plan_one.id);
+    return { customerId: customer.data!.insert_customer_one.id, planId: plan.data!.insert_plan_one.id };
+  }
+
+  const REGISTER = `mutation ($customer_id: uuid!, $plan_id: uuid!, $paid_on: date, $amount: numeric) {
+    register_payment(args: { customer_id: $customer_id, plan_id: $plan_id, paid_on: $paid_on, amount: $amount }) {
+      id paid_on days amount starts_on due_on
+    }
+  }`;
+  type Registered = { register_payment: { id: string; paid_on: string; days: number; amount: number; starts_on: string; due_on: string }[] };
+
+  afterAll(async () => {
+    await asRoot(`mutation ($c: [uuid!]!, $p: [uuid!]!) {
+      delete_payment(where: { customer_id: { _in: $c } }) { affected_rows }
+      delete_customer(where: { id: { _in: $c } }) { affected_rows }
+      delete_plan(where: { id: { _in: $p } }) { affected_rows }
+    }`, { c: customers, p: plans });
+  });
+
+  it('administrator registers Pagos, reads them with their Modalidad and removes them', async () => {
+    const { customerId, planId } = await setup('79996001');
+    const first = await asAdmin<Registered>(REGISTER, { customer_id: customerId, plan_id: planId, paid_on: '2026-03-10' });
+    expect(first.errors).toBeUndefined();
+    expect(first.data!.register_payment[0]).toMatchObject({ paid_on: '2026-03-10', days: 30, amount: 20000, due_on: '2026-04-09' });
+
+    // Without paid_on/amount: today in Costa Rica and the Modalidad's price.
+    const second = await asAdmin<Registered>(REGISTER, { customer_id: customerId, plan_id: planId, amount: 15000 });
+    expect(second.errors).toBeUndefined();
+    expect(second.data!.register_payment[0]!.amount).toBe(15000);
+
+    const read = await asAdmin<{
+      customer_by_pk: { payments: { plan: { name: string } }[]; payment_status: { status: string; due_on: string } };
+      payment_aggregate: { aggregate: { count: number } };
+    }>(
+      `query ($id: uuid!) {
+        customer_by_pk(id: $id) { payments { plan { name } } payment_status { status due_on } }
+        payment_aggregate(where: { customer_id: { _eq: $id } }) { aggregate { count } }
+      }`,
+      { id: customerId },
+    );
+    expect(read.errors).toBeUndefined();
+    expect(read.data!.customer_by_pk.payments).toHaveLength(2);
+    expect(read.data!.payment_aggregate.aggregate.count).toBe(2);
+    expect(read.data!.customer_by_pk.payment_status.status).toBe('up_to_date');
+
+    const removed = await asAdmin<{ remove_payment: { id: string }[] }>(
+      `mutation ($id: uuid!) { remove_payment(args: { payment_id: $id }) { id } }`,
+      { id: first.data!.register_payment[0]!.id },
+    );
+    expect(removed.errors).toBeUndefined();
+    expect(removed.data!.remove_payment).toEqual([{ id: first.data!.register_payment[0]!.id }]);
+  });
+
+  it('register_payment errors come back as data-exception with the Spanish message', async () => {
+    const { customerId, planId } = await setup('79996002');
+    const result = await asAdmin(REGISTER, { customer_id: customerId, plan_id: planId, paid_on: '2999-01-01' });
+    expect(errorCode(result)).toBe('data-exception');
+    expect(result.errors![0]!.message).toBe('La Fecha de pago no puede ser posterior a hoy');
+  });
+
+  it('nobody inserts, updates or deletes payment directly', async () => {
+    for (const role of ['administrator', 'customer'] as Role[]) {
+      const mutations = await rootFieldNames(await signTestJwt({ role }), 'mutationType');
+      for (const name of ['insert_payment', 'insert_payment_one', 'update_payment', 'update_payment_by_pk', 'delete_payment', 'delete_payment_by_pk']) {
+        expect(mutations).not.toContain(name);
+      }
+    }
+    const adminMutations = await rootFieldNames(await signTestJwt(), 'mutationType');
+    expect(adminMutations).toEqual(expect.arrayContaining(['register_payment', 'remove_payment']));
+  });
+
+  it('customer cannot register or remove Pagos', async () => {
+    const mutations = await rootFieldNames(await signTestJwt({ role: 'customer', userId: crypto.randomUUID() }), 'mutationType');
+    expect(mutations).not.toContain('register_payment');
+    expect(mutations).not.toContain('remove_payment');
+  });
+
+  it('customer_payment_status is a view: select only', async () => {
+    const mutations = await rootFieldNames(await signTestJwt(), 'mutationType');
+    expect(mutations).not.toEqual(expect.arrayContaining([expect.stringMatching(/customer_payment_status/)]));
+    const read = await asAdmin(`{ customer_payment_status_aggregate(where: { status: { _eq: "overdue" } }) { aggregate { count } } }`);
+    expect(read.errors).toBeUndefined();
+  });
+
+  it('customer reads only their own Pagos (with the Modalidad name) and Estado de pago', async () => {
+    const mine = await setup('79996003');
+    const other = await setup('79996004');
+    await asRoot(REGISTER, { customer_id: mine.customerId, plan_id: mine.planId, paid_on: '2026-03-10', amount: 18000 });
+    await asRoot(REGISTER, { customer_id: other.customerId, plan_id: other.planId, paid_on: '2026-03-10' });
+
+    const read = await asCustomer<{
+      payment: { paid_on: string; amount: number; days: number; starts_on: string; due_on: string; plan: { name: string } }[];
+      customer_payment_status: { customer_id: string; due_on: string; days_left: number; status: string }[];
+    }>(
+      mine.customerId,
+      `{ payment { paid_on amount days starts_on due_on plan { name } } customer_payment_status { customer_id due_on days_left status } }`,
+    );
+    expect(read.errors).toBeUndefined();
+    expect(read.data!.payment).toEqual([
+      { paid_on: '2026-03-10', amount: 18000, days: 30, starts_on: '2026-03-10', due_on: '2026-04-09', plan: { name: expect.stringContaining('79996003') } },
+    ]);
+    expect(read.data!.customer_payment_status).toEqual([
+      { customer_id: mine.customerId, due_on: '2026-04-09', days_left: expect.any(Number), status: expect.any(String) },
+    ]);
+
+    for (const column of ['customer_id', 'created_at']) {
+      expect(errorCode(await asCustomer(mine.customerId, `{ payment { ${column} } }`))).toBe('validation-failed');
+    }
+  });
+
+  it('administrator reads and sets the Modalidad habitual (usual_plan_id)', async () => {
+    const { customerId, planId } = await setup('79996005');
+    const updated = await asAdmin<{ update_customer_by_pk: { usual_plan_id: string; usual_plan: { id: string } } }>(
+      `mutation ($id: uuid!, $plan: uuid!) {
+        update_customer_by_pk(pk_columns: { id: $id }, _set: { usual_plan_id: $plan }) { usual_plan_id usual_plan { id } }
+      }`,
+      { id: customerId, plan: planId },
+    );
+    expect(updated.errors).toBeUndefined();
+    expect(updated.data!.update_customer_by_pk).toEqual({ usual_plan_id: planId, usual_plan: { id: planId } });
+  });
+});

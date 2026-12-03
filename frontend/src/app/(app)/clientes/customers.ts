@@ -1,9 +1,10 @@
 /** Pure helpers for the Clientes screens (unit tested in customers.test.ts). */
+import type { PaymentStatus } from '@/lib/payments';
 import { formatPhone, normalizePhone } from '@/lib/phone';
 
-/** Columns of `customer` the Administrador reads (never `password_hash`). T05 adds `usual_plan_id`. */
+/** Columns of `customer` the Administrador reads (never `password_hash`). */
 export const CUSTOMER_FIELDS =
-  'id name phone must_change_password national_id birth_date emergency_contact_name emergency_contact_phone notes created_at';
+  'id name phone must_change_password national_id birth_date emergency_contact_name emergency_contact_phone notes created_at usual_plan_id';
 
 export interface Customer {
   id: string;
@@ -18,6 +19,8 @@ export interface Customer {
   emergency_contact_phone: string | null;
   notes: string | null;
   created_at: string;
+  /** Modalidad habitual (`plan.id`), preselected in "Registrar Pago". */
+  usual_plan_id: string | null;
 }
 
 /** Escapes `%`, `_` and `\` so user text is matched literally by `_ilike`. */
@@ -27,11 +30,19 @@ export function escapeLike(text: string): string {
 
 /**
  * Hasura `where` for the search box: name or cédula contains the text, or the phone contains its digits
- * (so `8888-77` finds `88887777`). Empty = all.
+ * (so `8888-77` finds `88887777`), and, with `status`, the Estado de pago (`customer.payment_status`).
+ * Empty = all.
  */
-export function customerWhere(search: string): Record<string, unknown> {
+export function customerWhere(search: string, status: PaymentStatus | null = null): Record<string, unknown> {
+  const byStatus = status ? { payment_status: { status: { _eq: status } } } : null;
+  const bySearch = customerSearchWhere(search);
+  if (byStatus && bySearch) return { _and: [bySearch, byStatus] };
+  return byStatus ?? bySearch ?? {};
+}
+
+function customerSearchWhere(search: string): Record<string, unknown> | null {
   const term = search.trim();
-  if (!term) return {};
+  if (!term) return null;
   const pattern = `%${escapeLike(term)}%`;
   const conditions: Record<string, unknown>[] = [{ name: { _ilike: pattern } }, { national_id: { _ilike: pattern } }];
   const digits = term.replace(/\D/g, '');
@@ -48,10 +59,21 @@ export interface CustomerForm {
   emergencyContactName: string;
   emergencyContactPhone: string;
   notes: string;
+  /** `plan.id` or '' (no Modalidad habitual). */
+  usualPlanId: string;
 }
 
 export function emptyCustomerForm(): CustomerForm {
-  return { name: '', phone: '', nationalId: '', birthDate: '', emergencyContactName: '', emergencyContactPhone: '', notes: '' };
+  return {
+    name: '',
+    phone: '',
+    nationalId: '',
+    birthDate: '',
+    emergencyContactName: '',
+    emergencyContactPhone: '',
+    notes: '',
+    usualPlanId: '',
+  };
 }
 
 export function customerToForm(c: Customer): CustomerForm {
@@ -63,6 +85,7 @@ export function customerToForm(c: Customer): CustomerForm {
     emergencyContactName: c.emergency_contact_name ?? '',
     emergencyContactPhone: c.emergency_contact_phone ? formatPhone(c.emergency_contact_phone) : '',
     notes: c.notes ?? '',
+    usualPlanId: c.usual_plan_id ?? '',
   };
 }
 
@@ -93,6 +116,7 @@ export function toCreatePayload(form: CustomerForm) {
     emergencyContactName: blankToNull(form.emergencyContactName),
     emergencyContactPhone: blankToNull(form.emergencyContactPhone) && normalizePhone(form.emergencyContactPhone),
     notes: blankToNull(form.notes),
+    usualPlanId: form.usualPlanId || null,
   };
 }
 
@@ -107,6 +131,7 @@ export function toUpdateSet(form: CustomerForm) {
     emergency_contact_name: payload.emergencyContactName,
     emergency_contact_phone: payload.emergencyContactPhone,
     notes: payload.notes,
+    usual_plan_id: payload.usualPlanId,
   };
 }
 

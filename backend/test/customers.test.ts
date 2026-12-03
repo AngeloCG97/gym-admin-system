@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { verifyPassword } from '../src/auth/passwords.ts';
 import { ADMIN_ROLE, signAccessToken, type Role } from '../src/auth/tokens.ts';
 import { formatPhone, normalizePhone } from '../src/customers/phone.ts';
-import type { CustomerStore, NewCustomer } from '../src/customers/store.ts';
+import { UnknownPlanError, type CustomerStore, type NewCustomer } from '../src/customers/store.ts';
 import {
   generateTemporaryPassword,
   TEMPORARY_PASSWORD_ALPHABET,
@@ -10,6 +10,8 @@ import {
 } from '../src/customers/temporary-password.ts';
 import { buildTestServer, JWT_SECRET } from './fakes.ts';
 const CUSTOMER_ID = '11111111-1111-4111-8111-111111111111';
+const PLAN_ID = '33333333-3333-4333-8333-333333333333';
+const UNKNOWN_PLAN_ID = '44444444-4444-4444-8444-444444444444';
 
 interface StoredCustomer extends NewCustomer {
   id: string;
@@ -22,6 +24,7 @@ function memoryCustomers(rows: StoredCustomer[] = []): CustomerStore & { rows: S
     rows,
     async create(customer, passwordHash) {
       if (rows.some((r) => r.phone === customer.phone)) return null;
+      if (customer.usualPlanId === UNKNOWN_PLAN_ID) throw new UnknownPlanError();
       const id = `00000000-0000-4000-8000-${String(rows.length + 1).padStart(12, '0')}`;
       rows.push({ ...customer, id, passwordHash, mustChangePassword: true });
       return { id };
@@ -111,6 +114,7 @@ describe('POST /customers', () => {
       emergencyContactName: null,
       emergencyContactPhone: null,
       notes: null,
+      usualPlanId: null,
       mustChangePassword: true,
     });
     expect(row.passwordHash).toMatch(/^\$2[aby]\$/);
@@ -127,6 +131,30 @@ describe('POST /customers', () => {
     });
     expect(res.statusCode).toBe(201);
     expect(store.rows[0]).toMatchObject({ emergencyContactName: 'Luis', emergencyContactPhone: '70001234' });
+  });
+
+  it('stores the Modalidad habitual (usualPlanId)', async () => {
+    const store = memoryCustomers();
+    const res = await buildServer(store).inject({
+      method: 'POST',
+      url: '/customers',
+      headers: { authorization: await bearer() },
+      payload: { ...payload, usualPlanId: PLAN_ID },
+    });
+    expect(res.statusCode).toBe(201);
+    expect(store.rows[0]!.usualPlanId).toBe(PLAN_ID);
+  });
+
+  it('returns 400 when the Modalidad habitual does not exist', async () => {
+    const store = memoryCustomers();
+    const res = await buildServer(store).inject({
+      method: 'POST',
+      url: '/customers',
+      headers: { authorization: await bearer() },
+      payload: { ...payload, usualPlanId: UNKNOWN_PLAN_ID },
+    });
+    expect(res.statusCode).toBe(400);
+    expect(message(res)).toBe('La Modalidad habitual no existe');
   });
 
   it('returns 409 with a clear message when the phone is taken', async () => {
@@ -148,6 +176,7 @@ describe('POST /customers', () => {
     [{ name: 'Ana', phone: '88887777', emergencyContactPhone: '123' }, 'El teléfono del contacto de emergencia debe tener 8 dígitos'],
     [{ name: 'Ana', phone: '88887777', birthDate: '1990-02-30' }, 'La fecha de nacimiento no es válida'],
     [{ name: 'Ana', phone: '88887777', birthDate: '31/05/1990' }, 'La fecha de nacimiento no es válida'],
+    [{ name: 'Ana', phone: '88887777', usualPlanId: 'mensual' }, 'La Modalidad habitual no es válida'],
   ])('returns 400 for %j', async (body, expected) => {
     const store = memoryCustomers();
     const res = await buildServer(store).inject({
@@ -189,6 +218,7 @@ describe('POST /customers/{id}/reset-access', () => {
     emergencyContactName: null,
     emergencyContactPhone: null,
     notes: null,
+    usualPlanId: null,
     passwordHash: 'old-hash',
     mustChangePassword: false,
   });

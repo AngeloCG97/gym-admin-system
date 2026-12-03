@@ -18,18 +18,30 @@ import { Suspense, useState, type ReactNode } from 'react';
 import { useConfirm, useNotify } from '@/components/feedback/FeedbackProvider';
 import { Loading } from '@/components/feedback/Loading';
 import { PageHeader } from '@/components/layout/PageHeader';
+import { PAYMENT_STATUS_FIELDS } from '@/graphql/payments';
 import { ApiError, apiPost } from '@/lib/api';
 import { formatDate } from '@/lib/dates';
 import { GraphQLRequestError, gqlRequest } from '@/lib/graphql';
+import type { PaymentStatusInfo } from '@/lib/payments';
 import { formatPhone, whatsappUrl } from '@/lib/phone';
 import { CustomerDialog } from '../CustomerDialog';
 import { CustomerRoutines } from '../CustomerRoutines';
 import { CUSTOMER_FIELDS, type Customer } from '../customers';
 import { TemporaryPasswordDialog, type TemporaryPassword } from '../TemporaryPasswordDialog';
+import { CustomerPayments } from './CustomerPayments';
 
 const CUSTOMER_QUERY = `query Customer($id: uuid!) {
-  customer_by_pk(id: $id) { ${CUSTOMER_FIELDS} }
+  customer_by_pk(id: $id) {
+    ${CUSTOMER_FIELDS}
+    usual_plan { id name }
+    payment_status { ${PAYMENT_STATUS_FIELDS} }
+  }
 }`;
+
+type CustomerDetailData = Customer & {
+  usual_plan: { id: string; name: string } | null;
+  payment_status: PaymentStatusInfo | null;
+};
 
 const DELETE_CUSTOMER = `mutation DeleteCustomer($id: uuid!) { delete_customer_by_pk(id: $id) { id } }`;
 
@@ -57,7 +69,7 @@ function CustomerDetail({ id }: { id: string }) {
 
   const { data, isPending } = useQuery({
     queryKey: ['customer', id],
-    queryFn: () => gqlRequest<{ customer_by_pk: Customer | null }>(CUSTOMER_QUERY, { id }),
+    queryFn: () => gqlRequest<{ customer_by_pk: CustomerDetailData | null }>(CUSTOMER_QUERY, { id }),
   });
   const customer = data?.customer_by_pk;
 
@@ -162,6 +174,7 @@ function CustomerDetail({ id }: { id: string }) {
                 </IconButton>
               </Stack>
             </Field>
+            <Field label="Modalidad habitual">{customer.usual_plan?.name ?? '—'}</Field>
             <Field label="Cédula">{customer.national_id ?? '—'}</Field>
             <Field label="Fecha de nacimiento">{customer.birth_date ? formatDate(customer.birth_date) : '—'}</Field>
             <Field label="Contacto de emergencia">
@@ -173,6 +186,8 @@ function CustomerDetail({ id }: { id: string }) {
           </Stack>
         </CardContent>
       </Card>
+
+      <CustomerPayments customer={customer} status={customer.payment_status} />
 
       <Typography variant="h6" component="h2" sx={{ mt: 3, mb: 1.5 }}>
         Acceso

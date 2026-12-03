@@ -1,0 +1,25 @@
+# Pago. No role has insert/update/delete: the Administrador registers Pagos with the mutation
+# `register_payment` and deletes them with `remove_payment` (functions.yaml), which keep the Vencimiento
+# chain (starts_on/due_on) consistent. A Cliente (`customer`) reads only their own Pagos.
+table:
+  name: payment
+  schema: public
+object_relationships:
+  - name: customer
+    using:
+      foreign_key_constraint_on: customer_id
+  - name: plan
+    using:
+      foreign_key_constraint_on: plan_id
+select_permissions:
+  - role: administrator
+    permission:
+      columns: [id, customer_id, plan_id, paid_on, days, amount, starts_on, due_on, created_at]
+      filter: {}
+      allow_aggregations: true
+  - role: customer
+    permission:
+      columns: [id, plan_id, paid_on, days, amount, starts_on, due_on]
+      filter:
+        customer_id:
+          _eq: X-Hasura-User-Id

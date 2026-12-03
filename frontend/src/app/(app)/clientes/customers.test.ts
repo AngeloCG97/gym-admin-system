@@ -30,6 +30,14 @@ describe('customerWhere', () => {
     });
   });
 
+  it('filters by Estado de pago, alone or with the search', () => {
+    const overdue = { payment_status: { status: { _eq: 'overdue' } } };
+    expect(customerWhere('', 'overdue')).toEqual(overdue);
+    expect(customerWhere('ana', 'overdue')).toEqual({
+      _and: [{ _or: [{ name: { _ilike: '%ana%' } }, { national_id: { _ilike: '%ana%' } }] }, overdue],
+    });
+  });
+
   it('escapes LIKE wildcards', () => {
     expect(escapeLike('50%_a\\')).toBe('50\\%\\_a\\\\');
     expect(customerWhere('a_b')).toMatchObject({ _or: [{ name: { _ilike: '%a\\_b%' } }, {}] });
@@ -69,6 +77,7 @@ describe('toCreatePayload / toUpdateSet', () => {
     emergencyContactName: 'Luis',
     emergencyContactPhone: '7000-1234',
     notes: '  ',
+    usualPlanId: 'plan-1',
   });
 
   it('normalizes phones and turns blanks into null', () => {
@@ -80,8 +89,9 @@ describe('toCreatePayload / toUpdateSet', () => {
       emergencyContactName: 'Luis',
       emergencyContactPhone: '70001234',
       notes: null,
+      usualPlanId: 'plan-1',
     });
-    expect(toCreatePayload(form())).toMatchObject({ birthDate: null, emergencyContactPhone: null });
+    expect(toCreatePayload(form())).toMatchObject({ birthDate: null, emergencyContactPhone: null, usualPlanId: null });
   });
 
   it('builds the Hasura _set with snake_case columns and no password columns', () => {
@@ -93,6 +103,7 @@ describe('toCreatePayload / toUpdateSet', () => {
       emergency_contact_name: 'Luis',
       emergency_contact_phone: '70001234',
       notes: null,
+      usual_plan_id: 'plan-1',
     });
   });
 
@@ -108,6 +119,7 @@ describe('toCreatePayload / toUpdateSet', () => {
       emergency_contact_phone: '70001234',
       notes: 'Rodilla',
       created_at: '2026-01-01T00:00:00Z',
+      usual_plan_id: null,
     };
     expect(customerToForm(customer)).toEqual({
       name: 'Ana',
@@ -117,6 +129,7 @@ describe('toCreatePayload / toUpdateSet', () => {
       emergencyContactName: '',
       emergencyContactPhone: '7000-1234',
       notes: 'Rodilla',
+      usualPlanId: '',
     });
     expect(toUpdateSet(customerToForm(customer))).toMatchObject({ phone: '88887777', emergency_contact_phone: '70001234' });
   });
