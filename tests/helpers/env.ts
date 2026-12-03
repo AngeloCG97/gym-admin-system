@@ -10,4 +10,5 @@ export const env = {
   adminSecret: process.env.HASURA_ADMIN_SECRET ?? 'xtreme-dev-admin-secret',
   adminUsername: process.env.ADMIN_USERNAME ?? 'admin',
   adminPassword: process.env.ADMIN_PASSWORD ?? 'xtreme-dev',
+  cronSecret: process.env.CRON_SECRET ?? 'xtreme-dev-cron-secret',
 };

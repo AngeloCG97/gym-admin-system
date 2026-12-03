@@ -19,6 +19,8 @@ export interface Config {
   };
   /** Web Push keys (`npx web-push generate-vapid-keys`); `null` when not configured → push disabled. */
   vapid: VapidConfig | null;
+  /** Shared secret of Hasura's cron/event triggers (header X-Cron-Secret); `null` → the endpoints answer 503. */
+  cronSecret: string | null;
 }
 
 export interface VapidConfig {
@@ -87,5 +89,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       password: required(env, 'ADMIN_PASSWORD'),
     },
     vapid: vapid(env),
+    cronSecret: env.CRON_SECRET?.trim() || null,
   };
 }

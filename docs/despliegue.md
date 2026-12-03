@@ -44,7 +44,7 @@ Haz esto en una terminal dentro de la carpeta del repo.
    ```
 
    Lo único que debe aparecer son los valores de **desarrollo local** (`xtreme-dev-admin-secret`,
-   `xtreme-dev-jwt-secret-change-me-…`, `xtreme-dev` y el par de llaves VAPID de desarrollo de
+   `xtreme-dev-jwt-secret-change-me-…`, `xtreme-dev-cron-secret`, `xtreme-dev` y el par de llaves VAPID de desarrollo de
    `docker-compose.yml`), que no se usan en producción. Si aparece
    cualquier otra contraseña o URL real, avisa antes de seguir. Nunca subas un archivo `.env`.
 
@@ -57,7 +57,7 @@ Haz esto en una terminal dentro de la carpeta del repo.
    (Por la web: repo → **Settings** → **General** → al final, **Danger Zone** → **Change repository
    visibility** → **Change to public**.)
 
-5. **Generar los secretos fuertes.** Ejecuta este comando **dos veces** y guarda cada resultado en tus
+5. **Generar los secretos fuertes.** Ejecuta este comando **tres veces** y guarda cada resultado en tus
    notas (64 caracteres hexadecimales cada uno):
 
    ```bash
@@ -66,6 +66,8 @@ Haz esto en una terminal dentro de la carpeta del repo.
 
    - El primero será **`JWT_SECRET`** (lo comparten Hapi y Hasura; deben ser idénticos).
    - El segundo será **`HASURA_ADMIN_SECRET`** (la llave maestra de Hasura).
+   - El tercero será **`CRON_SECRET`**: Hasura Cloud lo manda en el header `X-Cron-Secret` cuando llama a
+     Hapi para enviar las Notificaciones (cron y event triggers, ADR-0003); deben ser idénticos en ambos.
 
    Elige también la **contraseña del Administrador** de la app (`ADMIN_PASSWORD`): puedes usar
    `openssl rand -base64 18` o una frase larga que recuerdes. El usuario (`ADMIN_USERNAME`) puede ser
@@ -125,6 +127,8 @@ Haz esto en una terminal dentro de la carpeta del repo.
    | `HASURA_GRAPHQL_CORS_DOMAIN` | `https://angelocg97.github.io` |
    | `HASURA_GRAPHQL_DEV_MODE` | `false` |
    | `HASURA_GRAPHQL_ENABLE_CONSOLE` | `false` |
+   | `CRON_SECRET` | tu `CRON_SECRET` del paso 0.5 (el **mismo** que irá en Render) |
+   | `HAPI_URL` | la URL de Render, p. ej. `https://xtreme-api.onrender.com` (sin `/` final) |
 
    Detalles importantes:
    - `PG_DATABASE_URL` es el nombre que usa la metadata del repo
@@ -135,6 +139,11 @@ Haz esto en una terminal dentro de la carpeta del repo.
      `{"type":"HS256","key":"3f9a…c41e"}` (sin espacios extra ni saltos de línea).
    - `HASURA_GRAPHQL_CORS_DOMAIN` es el **origen** de GitHub Pages: sin la ruta
      `/gym-admin-system` y sin `/` al final.
+   - `HAPI_URL` y `CRON_SECRET` los usan los **cron triggers** (8:00 y 18:00 de Costa Rica) y los
+     **event triggers** (Horario especial / Clase cancelada) de `hasura/metadata`, que llaman a
+     `HAPI_URL/jobs/notifications` y `HAPI_URL/events/notifications`. Deben existir **antes** del paso 4.4:
+     si una falta, el `metadata apply` falla. Aún no conoces la URL de Render: pon
+     `https://xtreme-api.onrender.com` y, si en el paso 3.7 Render te da otra, corrígela aquí.
    - `DEV_MODE=false` evita que los errores muestren detalles internos. En Hasura Cloud la consola se
      abre desde **Launch Console** con el admin secret; `ENABLE_CONSOLE=false` solo apaga la consola
      servida por el propio motor.
@@ -170,14 +179,19 @@ health check en `/health`, carpeta `backend/`, se redespliega con cada commit en
    | `VAPID_PUBLIC_KEY` | la **Public Key** del paso 0.6 |
    | `VAPID_PRIVATE_KEY` | la **Private Key** del paso 0.6 |
    | `VAPID_SUBJECT` | `mailto:<tu-correo>` o `https://angelocg97.github.io/gym-admin-system/` |
+   | `CRON_SECRET` | tu `CRON_SECRET` (el **mismo** que en Hasura Cloud) |
 
    Sin las tres `VAPID_*` la app funciona igual, pero no envía notificaciones push (solo quedan en el
    historial del Cliente) y los Logs dicen `Push deshabilitado…`.
 
+   Sin `CRON_SECRET`, `/jobs/notifications` y `/events/notifications` responden 503 (no salen las
+   Notificaciones programadas) y los Logs dicen `Notificaciones programadas deshabilitadas…`.
+
    `NODE_VERSION`, `NODE_ENV` y `PORT` ya vienen dados; no los toques.
 6. **Deploy Blueprint** (o **Apply**). Render instala dependencias y arranca.
 7. Abre el servicio `xtreme-api` y copia su URL (arriba, debajo del nombre), p. ej.
-   `https://xtreme-api.onrender.com`. Guárdala como **`NEXT_PUBLIC_API_URL`** (sin `/` final).
+   `https://xtreme-api.onrender.com`. Guárdala como **`NEXT_PUBLIC_API_URL`** (sin `/` final). Si no es
+   la que pusiste en `HAPI_URL` de Hasura Cloud (paso 2.4), corrígela allá.
 
 > El admin inicial se crea **una sola vez**, cuando Hapi arranca y no hay ningún admin. Cambiar
 > `ADMIN_PASSWORD` después no cambia la contraseña de un admin que ya existe.
@@ -257,7 +271,15 @@ De aquí en adelante todo es automático (ver paso 6).
    Administrador.
 4. **Datos**: crea un Cliente de prueba, recarga la página (F5) y comprueba que sigue ahí; luego
    bórralo (cuando exista la sección Clientes).
-5. **Arranque en frío**: espera unos 20 minutos sin usar la app (Render duerme el servicio tras 15 min
+5. **Notificaciones programadas**: en **Launch Console** → **Events** → **Cron Triggers** deben aparecer
+   `notifications_morning` (`0 14 * * *`) y `notifications_evening` (`0 0 * * *`), y en **Event Triggers**
+   `special_day_notification` y `class_cancellation_notification`. Para probar sin esperar a la hora, en
+   `notifications_evening` → **Scheduled Events** → crea uno para dentro de un minuto (o desde una terminal:
+   `curl -X POST https://xtreme-api.onrender.com/jobs/notifications -H "X-Cron-Secret: <CRON_SECRET>"
+   -H 'content-type: application/json' -d '{"slot":"evening"}'`): la respuesta trae los conteos
+   (`sent`, `alreadySent`, `errors`) y en **Processed Events** debe verse un `200`. Ojo: envía de verdad lo
+   que toque (Horario especial o Clases canceladas de mañana); repetirlo no duplica nada.
+6. **Arranque en frío**: espera unos 20 minutos sin usar la app (Render duerme el servicio tras 15 min
    sin tráfico), cierra sesión y vuelve a entrar. Debe aparecer el aviso
    **"Despertando el servidor…"** con una barra de progreso y, en menos de un minuto, entrar normal,
    sin mensaje de error.
@@ -284,6 +306,7 @@ compilar). Si cambias un valor en Render o Hasura Cloud, ellos se reinician solo
 de `HASURA_GRAPHQL_JWT_SECRET`). Las sesiones abiertas se cierran y hay que volver a entrar.
 **Rotar `HASURA_ADMIN_SECRET`**: Hasura Cloud (`HASURA_GRAPHQL_ADMIN_SECRET`), Render
 (`HASURA_ADMIN_SECRET`) y el secreto del repo (`HASURA_ADMIN_SECRET`).
+**Rotar `CRON_SECRET`**: cámbialo a la vez en Hasura Cloud y en Render (`CRON_SECRET` en ambos).
 
 ### Problemas comunes
 
@@ -324,6 +347,23 @@ de `HASURA_GRAPHQL_JWT_SECRET`). Las sesiones abiertas se cierran y hay que volv
     que sea la cadena **directa** de Neon.
   - `inconsistent` en el último paso → abre **Launch Console** → **Settings** → **Metadata Status**
     para ver qué objeto falla.
+- **No llegan las Notificaciones de las 8:00 o de las 18:00**: en **Launch Console** → **Events** →
+  **Cron Triggers** → el trigger → **Processed Events** / **Invocation Logs**:
+  - `401` → `CRON_SECRET` de Hasura Cloud y de Render no son idénticos. `503` → falta `CRON_SECRET` en Render.
+  - Timeout o error de conexión en el primer intento → Render estaba dormido; los reintentos (3, cada 60 s)
+    lo completan. Si todos fallan, revisa `HAPI_URL` (la URL de Render, `https`, sin `/` final).
+  - `500` con `errors` > 0 → falló para algunos Clientes (mira los Logs de Render); el siguiente reintento
+    solo envía los que faltaron (cada Notificación se guarda una vez en `notification`).
+  - Ni siquiera hay eventos → el `metadata apply` no corrió o falta `HAPI_URL`/`CRON_SECRET` en Hasura Cloud
+    (**Settings** → **Metadata Status** muestra el error).
+  - Los Clientes sin "Activar notificaciones" solo las ven en el historial de la app.
+- **Si Hasura Cloud deja de ofrecer cron triggers en el plan gratis** (hoy los incluye, ver ADR-0003): crea
+  en `https://cron-job.org` (gratis) dos trabajos `POST` a `https://xtreme-api.onrender.com/jobs/notifications`
+  con el header `X-Cron-Secret: <CRON_SECRET>`, `Content-Type: application/json`, zona horaria
+  `America/Costa_Rica`, a las 8:00 con cuerpo `{"slot":"morning"}` y a las 18:00 con `{"slot":"evening"}`, y
+  un tiempo de espera alto (Render tarda en despertar; activa los reintentos o un segundo trabajo 5 minutos
+  después: los envíos repetidos no se duplican). Sin event triggers, lo registrado después de las 18:00 para
+  el día siguiente no sale en el momento.
 - **Neon "suspende" la base**: en el plan gratis la base se pausa sin uso y despierta sola en la
   primera consulta (tarda menos de un segundo); no hay que hacer nada.
 
@@ -339,11 +379,12 @@ de `HASURA_GRAPHQL_JWT_SECRET`). Las sesiones abiertas se cierran y hay que volv
 | Origen de Pages `https://angelocg97.github.io` | `HASURA_GRAPHQL_CORS_DOMAIN` | `CORS_ORIGIN` | — |
 | `https://<proyecto>.hasura.app` | — | — | secreto `HASURA_ENDPOINT` |
 | `https://<proyecto>.hasura.app/v1/graphql` | — | `HASURA_GRAPHQL_URL` | variable `NEXT_PUBLIC_HASURA_GRAPHQL_URL` |
-| URL de Render | — | — | variable `NEXT_PUBLIC_API_URL` |
+| URL de Render | `HAPI_URL` | — | variable `NEXT_PUBLIC_API_URL` |
 | `/gym-admin-system` | — | — | variable `NEXT_PUBLIC_BASE_PATH` (opcional) |
 | Usuario y contraseña del admin | — | `ADMIN_USERNAME`, `ADMIN_PASSWORD` | — |
 | Duración de la sesión (`43200`) | — | `JWT_EXPIRES_IN_SECONDS` | — |
 | Public Key VAPID (`npx web-push generate-vapid-keys`) | — | `VAPID_PUBLIC_KEY` | variable `NEXT_PUBLIC_VAPID_PUBLIC_KEY` |
 | Private Key VAPID | — | `VAPID_PRIVATE_KEY` | — |
 | Contacto VAPID (`mailto:…` o URL del sitio) | — | `VAPID_SUBJECT` | — |
+| `CRON_SECRET` (`openssl rand -hex 32`) | `CRON_SECRET` | `CRON_SECRET` | — |
 | `false` | `HASURA_GRAPHQL_DEV_MODE`, `HASURA_GRAPHQL_ENABLE_CONSOLE` | — | — |
