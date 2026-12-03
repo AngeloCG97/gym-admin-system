@@ -20,3 +20,23 @@ export function addDays(iso: string, days: number): string {
   const [year, month, day] = iso.slice(0, 10).split('-').map(Number);
   return new Date(Date.UTC(year!, month! - 1, day! + days)).toISOString().slice(0, 10);
 }
+
+const LONG_WEEKDAYS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
+// Costa Rica writes "setiembre".
+const MONTHS = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'setiembre', 'octubre', 'noviembre', 'diciembre'];
+
+/**
+ * `2026-04-09` → `jueves 9 de abril`, adding the year (`domingo 3 de enero de 2027`) when it is not the year of
+ * `today` (ISO). Lowercase, to go after "Vence el …"; use `capitalize` at the start of a sentence.
+ */
+export function formatLongDate(iso: string, today: string): string {
+  const [year, month, day] = iso.slice(0, 10).split('-').map(Number);
+  const weekday = LONG_WEEKDAYS[new Date(Date.UTC(year!, month! - 1, day!)).getUTCDay()];
+  const text = `${weekday} ${day} de ${MONTHS[month! - 1]}`;
+  return today.slice(0, 4) === String(year) ? text : `${text} de ${year}`;
+}
+
+/** `jueves 9 de abril` → `Jueves 9 de abril`. */
+export function capitalize(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}

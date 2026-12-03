@@ -32,9 +32,12 @@ export const ADMIN_NAV_ITEMS: NavItem[] = [
   { label: 'Cambiar contraseña', href: '/cambiar-contrasena/', icon: KeyIcon },
 ];
 
-/** Menu of the Cliente (role `customer`). Each entry maps to a folder under src/app/cliente/ (T11 adds more). */
+/** Menu of the Cliente (role `customer`). Each entry maps to a folder under src/app/cliente/. */
 export const CUSTOMER_NAV_ITEMS: NavItem[] = [
   { label: 'Inicio', href: '/cliente/', icon: HomeIcon },
+  { label: 'Mi Rutina', href: '/cliente/rutina/', icon: FitnessCenterIcon },
+  { label: 'Horarios', href: '/cliente/horarios/', icon: ScheduleIcon },
+  { label: 'Mis Pagos', href: '/cliente/pagos/', icon: PaymentsIcon },
   { label: 'Cambiar contraseña', href: '/cliente/cambiar-contrasena/', icon: KeyIcon },
 ];
 

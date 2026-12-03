@@ -30,6 +30,7 @@ frontend/src/
   app/login/page.tsx      public
   app/(app)/layout.tsx    AuthGuard roles=['administrator'] + AppShell: the Administrador's pages
   app/cliente/layout.tsx  AuthGuard roles=['customer'] + AppShell: the Cliente's pages, all under /cliente/
+                          (Inicio, rutina/, horarios/, pagos/, cambiar-contrasena/; helpers in cliente.ts)
   components/account/     ChangePasswordForm, ChangePasswordPage (menu of both roles), ForcedPasswordChange
   app/(app)/<seccion>/page.tsx
   components/feedback/    FeedbackProvider (useNotify, useConfirm), Loading
@@ -55,6 +56,7 @@ tests/                    integration tests against the running stack
   helpers/db.ts           withRollback(fn) — pg client inside a rolled-back transaction
   helpers/fixtures.ts     insertAdminUser, insertCustomer … (one builder per table, added by each task)
   hasura/permissions.test.ts   role permissions, one `describe` per table
+  hasura/customer-app.test.ts  the Cliente's app documents (frontend/src/graphql/customer-app.ts) with two Clientes' JWTs
   api/*.test.ts           Hapi endpoints end to end
   db/*.test.ts            SQL tables, views and functions
 ```
@@ -317,6 +319,24 @@ mutation in one transaction, so the function is all-or-nothing and needs no back
   `delete_class_cancellation(where: { class_schedule_id, date })` (only for `cancellation = 'manual'`).
   T13's event triggers on `class_cancellation` / `special_day` are not defined yet.
 
+## App del Cliente (T11)
+
+- Pages under `src/app/cliente/` (menu `CUSTOMER_NAV_ITEMS`): Inicio `/cliente/` (Estado de pago card, Modalidad habitual,
+  Hoy en el Gimnasio, link to Mi Rutina), `/cliente/rutina/` (active Rutina + "Rutinas anteriores" collapsed),
+  `/cliente/horarios/` (next 7 days of Horario, Clases of those days, Horarios especiales of the next 30 days),
+  `/cliente/pagos/` (Mis Pagos). UI text addresses the Cliente with "tú" ("Aún no tienes pagos registrados").
+- GraphQL: `src/graphql/customer-app.ts` (`CUSTOMER_HOME_QUERY`, `CUSTOMER_ROUTINES_QUERY`, `CUSTOMER_SCHEDULE_QUERY`,
+  `CUSTOMER_PAYMENTS_QUERY`). They take **no Cliente id**: the `customer` permissions limit every row to
+  X-Hasura-User-Id. The file has **no imports** because `tests/hasura/customer-app.test.ts` imports it and runs the exact
+  documents with two Clientes' JWTs; a new Cliente query goes there and gets a case in that test.
+- Pure helpers (`src/app/cliente/cliente.ts` + test): `paymentStatusCard` ("Faltan N días" / "Vence el jueves 9 de abril",
+  "Vence mañana", "Vence hoy", "Vencido hace N días" / "Venció el …", "Aún no tienes pagos registrados"),
+  `splitRoutines`, `scheduleWindow`, `splitScheduleDays`, `dayHeading` ("Hoy", "Mañana", "Jueves 9 de abril"),
+  `dayHoursText`, `paymentCoverageText` ("Cubre hasta el <Vencimiento − 1>"). Long dates: `formatLongDate(iso, today)`
+  and `capitalize` in `src/lib/dates.ts` (Costa Rica's "setiembre"; the year only when it is not the current one).
+- Query keys: `['customer-home', today]`, `['customer-routines']`, `['customer-schedule', from]`, `['customer-payments']`.
+- T12 puts "Activar notificaciones" on the Inicio where `{/* T12: ActivarNotificaciones */}` is.
+
 ## Backend (Hapi)
 
 - New endpoint: `backend/src/routes/<feature>.ts` exporting `xxxRoutes(deps): ServerRoute[]`, registered in
@@ -383,7 +403,7 @@ mutation in one transaction, so the function is all-or-nothing and needs no back
   Text search = `_or` of `_ilike` with `%`/`_` escaped. Enum columns are GraphQL enums: pass the value as a string variable.
 - Rutinas: one editor for Plantillas and Rutinas, `rutinas/RoutineEditor.tsx` (`routineId`, `readOnly`; query key
   `['routine', id]`); GraphQL documents and helpers (`moveUpdates` for the up/down arrows via `update_<table>_many`,
-  `formatExerciseSummary`) in `rutinas/routines.ts`. A Cliente's Rutinas are created only by `assign_routine`; a
+  `formatExerciseSummary`, `formatTimestampDate`, which live in `src/lib/routines.ts` and are re-exported) in `rutinas/routines.ts`. A Cliente's Rutinas are created only by `assign_routine`; a
   Cliente (`customer`) reads `routine`/`routine_day`/`routine_exercise` filtered by `customer_visible_routine`
   (active + 2 previous, `rank` 1..3: order with `order_by: { customer_visible: { rank: asc } }`).
 - MUI 9 `Stack` has no system props: put `justifyContent`/`alignItems` inside `sx`.
