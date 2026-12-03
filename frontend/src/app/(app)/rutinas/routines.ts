@@ -2,7 +2,10 @@
  * Rutinas and Plantillas de rutina: GraphQL documents, types and pure helpers (unit tested in routines.test.ts).
  * Both live in `routine` (a Plantilla has no `customer_id`) and share `routine_day` / `routine_exercise`,
  * so the same editor (RoutineEditor) and documents serve both.
+ *
+ * `formatExerciseSummary` and `formatTimestampDate` live in `@/lib/routines` (shared with the Cliente's Mi Rutina).
  */
+export { formatExerciseSummary, formatTimestampDate } from '@/lib/routines';
 
 export interface Exercise {
   id: string;
@@ -173,32 +176,7 @@ export function moveUpdates(items: { id: string; position: number }[], index: nu
   );
 }
 
-/** "4 × 10-12 · 20 kg · Descanso 90 s" (only the parts that are filled in). */
-export function formatExerciseSummary(exercise: Pick<Exercise, 'sets' | 'reps' | 'load' | 'rest'>): string {
-  const sets = exercise.sets?.trim();
-  const reps = exercise.reps?.trim();
-  const load = exercise.load?.trim();
-  const rest = exercise.rest?.trim();
-  const parts: string[] = [];
-  if (sets && reps) parts.push(`${sets} × ${reps}`);
-  else if (sets) parts.push(`${sets} ${sets === '1' ? 'serie' : 'series'}`);
-  else if (reps) parts.push(`${reps} reps`);
-  if (load) parts.push(load);
-  if (rest) parts.push(`Descanso ${rest}`);
-  return parts.join(' · ');
-}
-
 /** "1 Día", "3 Días". */
 export function formatDayCount(count: number): string {
   return count === 1 ? '1 Día' : `${count} Días`;
-}
-
-/** Costa Rica date (`dd/mm/aaaa`) of a timestamp such as `created_at` / `archived_at`. */
-export function formatTimestampDate(timestamp: string): string {
-  return new Intl.DateTimeFormat('es-CR', {
-    timeZone: 'America/Costa_Rica',
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric',
-  }).format(new Date(timestamp));
 }
