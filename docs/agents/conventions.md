@@ -242,6 +242,18 @@ mutation in one transaction, so the function is all-or-nothing and needs no back
   `src/graphql/payments.ts` (documents + `PAYMENT_QUERY_KEYS` to invalidate after a Pago changes), and the reusable
   `components/payments/RegisterPaymentDialog` (with or without a fixed `customer`) and `PaymentStatusChip`.
 
+### Ingreso del mes (T07)
+
+- Views (select only, `administrator` only; `customer` has no permission): `monthly_income` (`month` = first day of
+  the month of `paid_on`, `payment_count`, `total`) and `monthly_income_by_plan` (`month`, `plan_id`, `plan_name`,
+  `payment_count`, `total`; relationship `plan`). They sum `payment.amount` (what was charged), grouped by the month of
+  the Fecha de pago. A month without Pagos has **no row**: read it as ₡0 / 0 Pagos (`incomeOf` in
+  `app/(app)/ingresos/income.ts`). Filter with `where: { month: { _eq: "2026-11-01" } }`.
+- Frontend: `src/graphql/income.ts` (`MONTH_INCOME_QUERY`, `incomeQueryKey(month)` = `['payments', 'income', month]`,
+  refreshed by `PAYMENT_QUERY_KEYS`), pure month logic in `app/(app)/ingresos/income.ts` (`currentMonth()` = Costa
+  Rica's, `addMonths`, `monthRange`, `monthLabel` → `Noviembre de 2026`, `compareIncome`, `formatPercent`). Page
+  `/ingresos/?mes=2026-11` (no `?mes` = current month; future months fall back to the current one).
+
 ## Adding a SQL view
 
 1. `CREATE VIEW` in a new migration (`down.sql`: `DROP VIEW`). Expose the columns frontends filter on (e.g.

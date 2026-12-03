@@ -1,0 +1,19 @@
+# Ingreso del mes por Modalidad (T07). View: select only, Administrador only (a Cliente never sees income).
+table:
+  name: monthly_income_by_plan
+  schema: public
+object_relationships:
+  - name: plan
+    using:
+      manual_configuration:
+        remote_table:
+          name: plan
+          schema: public
+        column_mapping:
+          plan_id: id
+select_permissions:
+  - role: administrator
+    permission:
+      columns: [month, plan_id, plan_name, payment_count, total]
+      filter: {}
+      allow_aggregations: true

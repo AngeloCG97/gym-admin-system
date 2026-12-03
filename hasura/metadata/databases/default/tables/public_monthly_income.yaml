@@ -1,0 +1,10 @@
+# Ingreso del mes (T07). View: select only, Administrador only (a Cliente never sees income).
+table:
+  name: monthly_income
+  schema: public
+select_permissions:
+  - role: administrator
+    permission:
+      columns: [month, payment_count, total]
+      filter: {}
+      allow_aggregations: true
