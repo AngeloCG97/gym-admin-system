@@ -1,0 +1,20 @@
+# Clase (public schedule: every Cliente can read it). Horarios de clase are nested (`schedules`, cascade).
+table: { name: gym_class, schema: public }
+array_relationships:
+  - name: schedules
+    using:
+      foreign_key_constraint_on: { column: class_id, table: { name: class_schedule, schema: public } }
+select_permissions:
+  - role: administrator
+    permission: { columns: [id, name, instructor, description, created_at], filter: {}, allow_aggregations: true }
+  - role: customer
+    permission: { columns: [id, name, instructor, description], filter: {} }
+insert_permissions:
+  - role: administrator
+    permission: { check: {}, columns: [name, instructor, description] }
+update_permissions:
+  - role: administrator
+    permission: { filter: {}, check: {}, columns: [name, instructor, description] }
+delete_permissions:
+  - role: administrator
+    permission: { filter: {} }

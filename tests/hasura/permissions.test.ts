@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   asAdmin,
   asCustomer,
@@ -845,5 +845,153 @@ describe('payment, register_payment, remove_payment and customer_payment_status'
     );
     expect(updated.errors).toBeUndefined();
     expect(updated.data!.update_customer_by_pk).toEqual({ usual_plan_id: planId, usual_plan: { id: planId } });
+  });
+});
+
+describe('gym_class / class_schedule / class_cancellation', () => {
+  const classIds: string[] = [];
+  afterAll(() => asRoot(`mutation($ids: [uuid!]!) { delete_gym_class(where: { id: { _in: $ids } }) { affected_rows } }`, { ids: classIds }));
+
+  it('administrator creates a Clase with nested schedules, edits it, cancels a date, undoes it and deletes the Clase', async () => {
+    const inserted = await asAdmin<{ insert_gym_class_one: { id: string; schedules: { id: string }[] } }>(
+      `mutation { insert_gym_class_one(object: {
+        name: "Cardio dance", instructor: "Ana", description: "Baile",
+        schedules: { data: [{ weekday: 1, starts_at: "18:00", ends_at: "19:00" }] }
+      }) { id schedules { id } } }`,
+    );
+    expect(inserted.errors).toBeUndefined();
+    const { id, schedules } = inserted.data!.insert_gym_class_one;
+    classIds.push(id);
+    const scheduleId = schedules[0]!.id;
+
+    const edited = await asAdmin(
+      `mutation($id: uuid!, $scheduleId: uuid!) {
+        update_gym_class_by_pk(pk_columns: { id: $id }, _set: { instructor: null }) { instructor }
+        update_class_schedule_many(updates: [{ where: { id: { _eq: $scheduleId } }, _set: { starts_at: "17:30" } }]) { affected_rows }
+        insert_class_schedule(objects: [{ class_id: $id, weekday: 3, starts_at: "18:00", ends_at: "19:00" }]) { affected_rows }
+      }`,
+      { id, scheduleId },
+    );
+    expect(edited.errors).toBeUndefined();
+
+    const cancelled = await asAdmin(
+      `mutation($scheduleId: uuid!) {
+        insert_class_cancellation_one(object: { class_schedule_id: $scheduleId, date: "2098-03-03", reason: "Instructora enferma" }) { id }
+      }`,
+      { scheduleId },
+    );
+    expect(cancelled.errors).toBeUndefined();
+
+    const read = await asAdmin<{ gym_class_by_pk: unknown }>(
+      `query($id: uuid!) { gym_class_by_pk(id: $id) {
+        name instructor schedules(order_by: { weekday: asc }) { weekday starts_at cancellations { date reason } }
+      } }`,
+      { id },
+    );
+    expect(read.data!.gym_class_by_pk).toEqual({
+      name: 'Cardio dance',
+      instructor: null,
+      schedules: [
+        { weekday: 1, starts_at: '17:30:00', cancellations: [{ date: '2098-03-03', reason: 'Instructora enferma' }] },
+        { weekday: 3, starts_at: '18:00:00', cancellations: [] },
+      ],
+    });
+
+    const undone = await asAdmin<{ delete_class_cancellation: { affected_rows: number } }>(
+      `mutation($scheduleId: uuid!) {
+        delete_class_cancellation(where: { class_schedule_id: { _eq: $scheduleId }, date: { _eq: "2098-03-03" } }) { affected_rows }
+      }`,
+      { scheduleId },
+    );
+    expect(undone.data!.delete_class_cancellation.affected_rows).toBe(1);
+
+    const deleted = await asAdmin(`mutation($id: uuid!) { delete_gym_class_by_pk(id: $id) { id } }`, { id });
+    expect(deleted.data).toEqual({ delete_gym_class_by_pk: { id } });
+  });
+
+  it('administrator gets the weekday message as data-exception', async () => {
+    const inserted = await asAdmin<{ insert_gym_class_one: { id: string; schedules: { id: string }[] } }>(
+      `mutation { insert_gym_class_one(object: {
+        name: "Yoga", schedules: { data: [{ weekday: 1, starts_at: "06:00", ends_at: "07:00" }] }
+      }) { id schedules { id } } }`,
+    );
+    classIds.push(inserted.data!.insert_gym_class_one.id);
+    const result = await asAdmin(
+      `mutation($scheduleId: uuid!) { insert_class_cancellation_one(object: { class_schedule_id: $scheduleId, date: "2098-03-04" }) { id } }`,
+      { scheduleId: inserted.data!.insert_gym_class_one.schedules[0]!.id },
+    );
+    expect(errorCode(result)).toBe('data-exception');
+    expect(result.errors![0]!.message).toBe('La fecha no cae en lunes (el día de ese horario de la Clase)');
+  });
+
+  it('customer reads Clases and schedules, but not cancellations, and cannot write', async () => {
+    const read = await asCustomer(ANY_CUSTOMER_ID, '{ gym_class { id name instructor description schedules { weekday starts_at ends_at } } }');
+    expect(read.errors).toBeUndefined();
+
+    expect(errorCode(await asCustomer(ANY_CUSTOMER_ID, '{ class_cancellation { id } }'))).toBe('validation-failed');
+    expect(errorCode(await asCustomer(ANY_CUSTOMER_ID, '{ class_schedule { cancellations { id } } }'))).toBe('validation-failed');
+
+    const token = await signTestJwt({ role: 'customer', userId: ANY_CUSTOMER_ID });
+    expect(await rootFieldNames(token, 'mutationType')).not.toEqual(
+      expect.arrayContaining([expect.stringMatching(/gym_class|class_schedule|class_cancellation/)]),
+    );
+  });
+});
+
+describe('class_occurrences', () => {
+  let classId: string;
+  let specialDayId: string;
+
+  beforeAll(async () => {
+    const inserted = await asRoot<{ insert_gym_class_one: { id: string; schedules: { id: string }[] } }>(
+      `mutation { insert_gym_class_one(object: {
+        name: "Clase de permisos", schedules: { data: [{ weekday: 1, starts_at: "18:00", ends_at: "19:00" }] }
+      }) { id schedules { id } } }`,
+    );
+    classId = inserted.data!.insert_gym_class_one.id;
+    await asRoot(
+      `mutation($scheduleId: uuid!) {
+        insert_class_cancellation_one(object: { class_schedule_id: $scheduleId, date: "2098-03-03", reason: "Sin instructora" }) { id }
+      }`,
+      { scheduleId: inserted.data!.insert_gym_class_one.schedules[0]!.id },
+    );
+    const special = await asRoot<{ insert_special_day_one: { id: string } }>(
+      `mutation { insert_special_day_one(object: { date: "2098-03-10", name: "Feriado de permisos", is_closed: true }) { id } }`,
+    );
+    specialDayId = special.data!.insert_special_day_one.id;
+  });
+  afterAll(async () => {
+    await asRoot(`mutation($id: uuid!) { delete_gym_class_by_pk(id: $id) { id } }`, { id: classId });
+    await asRoot(`mutation($id: uuid!) { delete_special_day_by_pk(id: $id) { id } }`, { id: specialDayId });
+  });
+
+  const query = `{
+    class_occurrences(args: { from_day: "2098-03-03", to_day: "2098-03-10" }) {
+      day weekday class_id class_schedule_id name instructor starts_at ends_at status cancellation reason outside_opening_hours
+    }
+  }`;
+
+  it.each(['administrator', 'customer'] as Role[])('can be called by %s, with manual and automatic cancellations', async (role) => {
+    const result = await graphql<{ class_occurrences: { class_id: string; day: string; status: string; cancellation: string; reason: string }[] }>(
+      query,
+      { auth: { token: await signTestJwt({ role, userId: ANY_CUSTOMER_ID }) } },
+    );
+    expect(result.errors).toBeUndefined();
+    const mine = result.data!.class_occurrences.filter((o) => o.class_id === classId);
+    expect(mine.map(({ day, status, cancellation, reason }) => ({ day, status, cancellation, reason }))).toEqual([
+      { day: '2098-03-03', status: 'cancelled', cancellation: 'manual', reason: 'Sin instructora' },
+      { day: '2098-03-10', status: 'cancelled', cancellation: 'automatic', reason: 'Feriado de permisos' },
+    ]);
+  });
+
+  it('rejects requests without a JWT', async () => {
+    const result = await graphql(query, { auth: { none: true } });
+    expect(errorCode(result)).toBe('invalid-headers');
+  });
+
+  it('exposes no mutation on the return type class_occurrence', async () => {
+    expect(await rootFieldNames(await signTestJwt(), 'mutationType')).not.toEqual(
+      expect.arrayContaining([expect.stringMatching(/class_occurrence/)]),
+    );
   });
 });

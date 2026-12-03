@@ -12,3 +12,7 @@
 - "!include public_customer_visible_routine.yaml"
 - "!include public_payment.yaml"
 - "!include public_customer_payment_status.yaml"
+- "!include public_gym_class.yaml"
+- "!include public_class_schedule.yaml"
+- "!include public_class_cancellation.yaml"
+- "!include public_class_occurrence.yaml"

@@ -1,0 +1,23 @@
+# Horario de clase (owned by gym_class, deleted with it). Changing `weekday` deletes its manual cancellations.
+table: { name: class_schedule, schema: public }
+object_relationships:
+  - name: gym_class
+    using: { foreign_key_constraint_on: class_id }
+array_relationships:
+  - name: cancellations
+    using:
+      foreign_key_constraint_on: { column: class_schedule_id, table: { name: class_cancellation, schema: public } }
+select_permissions:
+  - role: administrator
+    permission: { columns: [id, class_id, weekday, starts_at, ends_at, created_at], filter: {}, allow_aggregations: true }
+  - role: customer
+    permission: { columns: [id, class_id, weekday, starts_at, ends_at], filter: {} }
+insert_permissions:
+  - role: administrator
+    permission: { check: {}, columns: [class_id, weekday, starts_at, ends_at] }
+update_permissions:
+  - role: administrator
+    permission: { filter: {}, check: {}, columns: [weekday, starts_at, ends_at] }
+delete_permissions:
+  - role: administrator
+    permission: { filter: {} }
