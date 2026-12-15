@@ -3,6 +3,7 @@ import type { AccountStore } from './auth/accounts.ts';
 import type { Config } from './config.ts';
 import type { CustomerStore } from './customers/store.ts';
 import type { GymContactStore } from './gym/contact.ts';
+import type { GymProfileStore } from './gym/profile.ts';
 import type { NotificationJobs } from './notifications/jobs.ts';
 import type { PushSubscriptionStore } from './notifications/subscriptions.ts';
 import { authRoutes } from './routes/auth.ts';
@@ -19,6 +20,8 @@ export interface ServerDeps {
   accounts: AccountStore;
   /** The Gimnasio's WhatsApp for the public login page. */
   gymContact: GymContactStore;
+  /** Public profile of the Gimnasio (contact, hours, Clases, Modalidades) for /perfil/. */
+  gymProfile: GymProfileStore;
   /** Web Push subscriptions of the Clientes' devices. */
   pushSubscriptions: PushSubscriptionStore;
   /** Scheduled / immediate Notificaciones (Hasura cron and event triggers, T13). */
@@ -36,6 +39,7 @@ export function createServer({
   customers,
   accounts,
   gymContact,
+  gymProfile,
   pushSubscriptions,
   notificationJobs,
   now,
@@ -51,7 +55,7 @@ export function createServer({
   server.route([
     ...healthRoutes,
     ...authRoutes({ accounts, jwt: config.jwt }),
-    ...publicRoutes({ gymContact }),
+    ...publicRoutes({ gymContact, gymProfile, now }),
     ...customerRoutes({ customers, jwt: config.jwt }),
     ...pushRoutes({ pushSubscriptions, jwt: config.jwt }),
     ...jobRoutes({ jobs: notificationJobs, cronSecret: config.cronSecret, now }),

@@ -7,6 +7,7 @@ import PaymentsIcon from '@mui/icons-material/Payments';
 import PeopleIcon from '@mui/icons-material/People';
 import ScheduleIcon from '@mui/icons-material/Schedule';
 import SellIcon from '@mui/icons-material/Sell';
+import ShareIcon from '@mui/icons-material/Share';
 import StorefrontIcon from '@mui/icons-material/Storefront';
 import TrendingUpIcon from '@mui/icons-material/TrendingUp';
 import type { SvgIconComponent } from '@mui/icons-material';
@@ -30,6 +31,7 @@ export const ADMIN_NAV_ITEMS: NavItem[] = [
   { label: 'Horarios', href: '/horarios/', icon: ScheduleIcon },
   { label: 'Ingresos', href: '/ingresos/', icon: TrendingUpIcon },
   { label: 'Gimnasio', href: '/gimnasio/', icon: StorefrontIcon },
+  { label: 'Compartir', href: '/compartir/', icon: ShareIcon },
   { label: 'Cambiar contraseña', href: '/cambiar-contrasena/', icon: KeyIcon },
 ];
 

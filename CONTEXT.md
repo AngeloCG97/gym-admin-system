@@ -8,6 +8,9 @@ Sistema administrativo del gimnasio **Xtreme Center** (Cairo, Siquirres): sus Cl
 El único negocio que atiende una instalación del sistema. Todo lo registrado (Clientes, pagos, Rutinas, horarios) pertenece a él; no existe el concepto de varios gimnasios ni de sedes dentro de una instalación.
 _Evitar_: sede, sucursal, tenant.
 
+**Perfil público**
+Página del Gimnasio que cualquiera puede abrir sin iniciar sesión: contacto (WhatsApp y dirección), Horario de atención, Clases de la semana, próximos Horarios especiales y el precio de cada Modalidad. No muestra nada de los Clientes. El Administrador comparte su enlace con la opción Compartir.
+
 **Administrador**
 Persona del Gimnasio que inicia sesión con nombre de usuario y contraseña para gestionar todo: Clientes, Modalidades, Pagos, Rutinas y horarios. Por ahora hay uno solo, creado al instalar el sistema. Si además entrena en el Gimnasio, tiene una cuenta de Cliente aparte.
 _Evitar_: admin (en la interfaz), staff, empleado, dueño.

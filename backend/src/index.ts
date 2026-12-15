@@ -4,6 +4,7 @@ import { ensureInitialAdmin } from './auth/initial-admin.ts';
 import { loadConfig } from './config.ts';
 import { hasuraCustomerStore } from './customers/store.ts';
 import { hasuraGymContactStore } from './gym/contact.ts';
+import { hasuraGymProfileStore } from './gym/profile.ts';
 import { createHasuraAdminClient, waitForHasura } from './hasura.ts';
 import { createNotificationJobs, hasuraNotificationDataSource } from './notifications/jobs.ts';
 import { createHasuraNotifier } from './notifications/notify.ts';
@@ -26,6 +27,7 @@ async function main(): Promise<void> {
     customers,
     accounts: hasuraAccountStore(hasura),
     gymContact: hasuraGymContactStore(hasura),
+    gymProfile: hasuraGymProfileStore(hasura),
     pushSubscriptions: hasuraPushSubscriptionStore(hasura),
     notificationJobs: createNotificationJobs({
       notifier: createHasuraNotifier(hasura, config.vapid),

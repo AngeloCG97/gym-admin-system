@@ -56,6 +56,7 @@ export function buildTestServer(
     customers: { create: async () => null, resetAccess: async () => false },
     accounts: memoryAccounts(),
     gymContact: { whatsapp: async () => null },
+    gymProfile: { profile: async () => ({ contact: { whatsapp: null, address: null }, plans: [], openingHours: [], classes: [] }) },
     pushSubscriptions: memoryPushSubscriptions(),
     notificationJobs: createNotificationJobs({
       notifier: { notifyCustomer: async () => ({ status: 'already_sent' }), notifyAllCustomers: async () => ({ sent: 0, alreadySent: 0, errors: 0 }) },

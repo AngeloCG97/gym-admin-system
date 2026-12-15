@@ -238,6 +238,31 @@ describe('GET /public/gym-contact', () => {
   });
 });
 
+describe('GET /public/gym-profile', () => {
+  it('returns the public profile without a session, for today in Costa Rica', async () => {
+    const days: string[] = [];
+    const profile = {
+      contact: { whatsapp: '88112233', address: 'Cairo, Siquirres' },
+      plans: [{ name: 'Mensual', days: 30, price: 20000 }],
+      openingHours: [],
+      classes: [],
+    };
+    const res = await buildTestServer({
+      gymProfile: {
+        profile: async (today) => {
+          days.push(today);
+          return profile;
+        },
+      },
+      // 2026-12-16 03:00 UTC is still 2026-12-15 (21:00) in Costa Rica.
+      now: () => new Date('2026-12-16T03:00:00Z'),
+    }).inject({ method: 'GET', url: '/public/gym-profile' });
+    expect(res.statusCode).toBe(200);
+    expect(res.result).toEqual(profile);
+    expect(days).toEqual(['2026-12-15']);
+  });
+});
+
 describe('GET /health', () => {
   it('responds ok', async () => {
     const res = await buildTestServer().inject({ method: 'GET', url: '/health' });
