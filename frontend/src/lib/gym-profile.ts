@@ -8,6 +8,10 @@ export interface GymProfile {
   contact: { whatsapp: string | null; address: string | null };
   /** Modalidades with their current price. */
   plans: { name: string; days: number; price: number }[];
+  /** Weekly Horario de atención (ISO weekday, `HH:MM:SS`), without Horarios especiales. */
+  weeklyHours: { weekday: number; opens_at: string; closes_at: string }[];
+  /** Weekly Clases, without cancellations. */
+  weeklyClasses: { name: string; instructor: string | null; weekday: number; starts_at: string; ends_at: string }[];
   /** Horario de atención from today to today + 30 (week + upcoming Horarios especiales). */
   openingHours: OpeningHoursSlot[];
   /** Clases from today to today + 6. Public rows omit `outside_opening_hours` (Administrador-only warning). */

@@ -244,6 +244,8 @@ describe('GET /public/gym-profile', () => {
     const profile = {
       contact: { whatsapp: '88112233', address: 'Cairo, Siquirres' },
       plans: [{ name: 'Mensual', days: 30, price: 20000 }],
+      weeklyHours: [],
+      weeklyClasses: [],
       openingHours: [],
       classes: [],
     };
