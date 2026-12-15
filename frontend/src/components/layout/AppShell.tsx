@@ -17,6 +17,7 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useState, type ReactNode } from 'react';
 import { useConfirm } from '@/components/feedback/FeedbackProvider';
+import { InstallAppItem } from '@/components/pwa/InstallAppItem';
 import { clearSession } from '@/lib/session';
 import { useSession } from './AuthGuard';
 import { Logo } from './Logo';
@@ -70,6 +71,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             </ListItemButton>
           );
         })}
+        <InstallAppItem onDone={() => setMobileOpen(false)} />
       </List>
     </Box>
   );

@@ -6,6 +6,8 @@ import { FeedbackProvider } from '@/components/feedback/FeedbackProvider';
 import { OfflineBanner } from '@/components/pwa/OfflineBanner';
 import { PwaUpdater } from '@/components/pwa/PwaUpdater';
 import { GraphQLRequestError } from '@/lib/graphql';
+// Side effect: starts listening for `beforeinstallprompt` as early as possible (menu "Instalar aplicación").
+import '@/lib/install';
 import { ThemeRegistry } from '@/theme/ThemeRegistry';
 
 function shouldRetry(failureCount: number, error: Error): boolean {

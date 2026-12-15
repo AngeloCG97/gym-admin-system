@@ -40,26 +40,38 @@ export default function CustomerHomePage() {
   return (
     <Stack spacing={3}>
       <PageHeader title={firstName ? `Hola, ${firstName}` : 'Inicio'} />
+      {/* Phones: Mi Rutina first (it is what the Cliente opens the app for); larger screens: at the end. */}
+      <Box sx={{ display: { xs: 'block', md: 'none' } }}>
+        <RoutineCard name={activeRoutine?.name ?? null} />
+      </Box>
       <PaymentStatusSection data={data} today={today} />
       <EnableNotifications />
       <TodaySection data={data} />
-      <Card variant="outlined">
-        <CardActionArea component={Link} href="/cliente/rutina/">
-          <CardContent sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-            <FitnessCenterIcon color="primary" />
-            <Box sx={{ flexGrow: 1, minWidth: 0 }}>
-              <Typography variant="h6" component="h2">
-                Mi Rutina
-              </Typography>
-              <Typography variant="body2" color="text.secondary" noWrap>
-                {activeRoutine ? activeRoutine.name : 'Todavía no tienes una Rutina asignada'}
-              </Typography>
-            </Box>
-            <ChevronRightIcon color="action" />
-          </CardContent>
-        </CardActionArea>
-      </Card>
+      <Box sx={{ display: { xs: 'none', md: 'block' } }}>
+        <RoutineCard name={activeRoutine?.name ?? null} />
+      </Box>
     </Stack>
+  );
+}
+
+function RoutineCard({ name }: { name: string | null }) {
+  return (
+    <Card variant="outlined">
+      <CardActionArea component={Link} href="/cliente/rutina/">
+        <CardContent sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+          <FitnessCenterIcon color="primary" />
+          <Box sx={{ flexGrow: 1, minWidth: 0 }}>
+            <Typography variant="h6" component="h2">
+              Mi Rutina
+            </Typography>
+            <Typography variant="body2" color="text.secondary" noWrap>
+              {name ?? 'Todavía no tienes una Rutina asignada'}
+            </Typography>
+          </Box>
+          <ChevronRightIcon color="action" />
+        </CardContent>
+      </CardActionArea>
+    </Card>
   );
 }
 
